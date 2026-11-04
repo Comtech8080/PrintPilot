@@ -1,0 +1,10 @@
+[Unit]
+Description=Create a daily PrintPilot backup
+
+[Timer]
+OnCalendar=*-*-* 02:25:00
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

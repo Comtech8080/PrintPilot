@@ -1,0 +1,12 @@
+[Unit]
+Description=Fallback processing for PrintPilot Package Manager requests
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+RandomizedDelaySec=10s
+Persistent=true
+Unit=printpilot-package-worker.service
+
+[Install]
+WantedBy=timers.target

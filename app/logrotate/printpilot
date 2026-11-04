@@ -1,0 +1,21 @@
+/var/log/printpilot/*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    create 0640 www-data www-data
+}
+/var/log/apache2/printpilot-*.log {
+    daily
+    rotate 14
+    compress
+    delaycompress
+    missingok
+    notifempty
+    sharedscripts
+    postrotate
+        systemctl reload apache2 >/dev/null 2>&1 || true
+    endscript
+}

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+APP=/opt/printpilot/current
+ENV_FILE=/etc/printpilot/printpilot.env
+TAILSCALE_STATUS=/var/lib/printpilot/tailscale-status.json
+command="${1:-status}"
+shift || true
+
+write_tailscale_status() {
+  local state="$1" url="${2:-}" login_url="${3:-}" message="${4:-}" temporary
+  install -d -o www-data -g www-data -m 0770 /var/lib/printpilot
+  temporary="$(mktemp /var/lib/printpilot/.tailscale-status.XXXXXX)"
+  /usr/bin/php -r '$data=["state"=>$argv[2],"url"=>$argv[3],"login_url"=>$argv[4],"message"=>$argv[5],"updated_at"=>gmdate("c")]; file_put_contents($argv[1], json_encode($data, JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT)."\n");' "$temporary" "$state" "$url" "$login_url" "$message"
+  chown root:www-data "$temporary"
+  chmod 0640 "$temporary"
+  mv -f "$temporary" "$TAILSCALE_STATUS"
+}
+
+case "$command" in
+  status)
+    echo "PrintPilot version: $(cat "$APP/VERSION" 2>/dev/null || echo unknown)"
+    systemctl --no-pager --full status printpilot-scanner.timer printpilot-backup.timer || true
+    "$APP/bin/healthcheck.php"
+    ;;
+  health)
+    "$APP/bin/healthcheck.php"
+    ;;
+  scan)
+    if [[ "${1:-}" == "--all" ]]; then
+      runuser -u www-data -- "$APP/bin/scan-library.php" --all
+    elif [[ "${1:-}" =~ ^[0-9]+$ ]]; then
+      runuser -u www-data -- "$APP/bin/scan-library.php" --library="$1"
+    else
+      runuser -u www-data -- "$APP/bin/scan-library.php" --due
+    fi
+    ;;
+  backup)
+    "$APP/bin/backup.php"
+    ;;
+  tailscale-setup)
+    [[ $EUID -eq 0 ]] || { echo "Run this command with sudo." >&2; exit 1; }
+    [[ -f "$ENV_FILE" ]] || { echo "PrintPilot configuration is missing: $ENV_FILE" >&2; exit 1; }
+    if ! command -v tailscale >/dev/null 2>&1; then
+      command -v curl >/dev/null 2>&1 || { echo "curl is required to install Tailscale." >&2; exit 1; }
+      echo "Installing Tailscale..."
+      curl -fsSL https://tailscale.com/install.sh | sh
+    fi
+    systemctl enable --now tailscaled
+    if ! tailscale ip -4 >/dev/null 2>&1; then
+      output="$(timeout 15s tailscale up 2>&1 || true)"
+      login_url="$(printf '%s\n' "$output" | grep -Eo 'https://login\.tailscale\.com/[^[:space:]]+' | head -1 || true)"
+      write_tailscale_status pending '' "$login_url" 'Open the authorization link in PrintPilot Settings. After approval, select Check status and finish setup.'
+      echo "Tailscale authorization is required."
+      if [[ -n "$login_url" ]]; then
+        echo "The authorization link is now available in PrintPilot Settings > Mobile HTTPS."
+        echo "$login_url"
+      else
+        echo "$output"
+      fi
+      exit 0
+    fi
+    upstream_port="$(awk -F= '$1=="TAILSCALE_UPSTREAM_PORT" {print $2; exit}' "$ENV_FILE" 2>/dev/null || true)"
+    [[ "$upstream_port" =~ ^[0-9]+$ ]] || upstream_port=80
+    tailscale serve --bg "http://127.0.0.1:$upstream_port"
+    tailscale_url="$(tailscale serve status 2>/dev/null | awk '$1 ~ /^https:\/\// {print $1; exit}')"
+    [[ -n "$tailscale_url" ]] || { echo "Tailscale connected, but no HTTPS URL was returned." >&2; exit 1; }
+    temp_env="${ENV_FILE}.tmp.$$"
+    awk '!/^APP_URL=|^FORCE_SECURE_COOKIE=|^TAILSCALE_HTTPS=/' "$ENV_FILE" > "$temp_env"
+    printf 'APP_URL=%s\nFORCE_SECURE_COOKIE=true\nTAILSCALE_HTTPS=true\nTAILSCALE_UPSTREAM_PORT=%s\n' "$tailscale_url" "$upstream_port" >> "$temp_env"
+    chown root:www-data "$temp_env"
+    chmod 0640 "$temp_env"
+    mv "$temp_env" "$ENV_FILE"
+    write_tailscale_status ready "$tailscale_url" '' 'Mobile HTTPS is ready. Open PrintPilot using this secure address.'
+    echo "PrintPilot mobile HTTPS is ready: $tailscale_url"
+    ;;
+  tailscale-status)
+    if ! command -v tailscale >/dev/null 2>&1; then
+      echo "Tailscale is not installed. Run: sudo printpilotctl tailscale-setup"
+      exit 1
+    fi
+    tailscale status
+    tailscale serve status
+    ;;
+  permissions)
+    install -d -o www-data -g www-data -m 0770 /var/lib/printpilot /var/lib/printpilot/locks /var/lib/printpilot/previews /var/lib/printpilot/geometry-cache /var/log/printpilot
+    install -d -o root -g www-data -m 2775 /srv/printpilot
+    install -d -o www-data -g www-data -m 2770 /srv/printpilot/models /srv/printpilot/libraries /var/lib/printpilot/packages/incoming
+    install -d -o root -g www-data -m 0770 /var/lib/printpilot/packages/validated /var/lib/printpilot/packages/installed /var/lib/printpilot/packages/failed /var/lib/printpilot/packages/logs
+    install -d -o root -g root -m 0750 /var/lib/printpilot/package-staging
+    install -d -o root -g www-data -m 0750 /etc/printpilot
+    chown root:www-data /etc/printpilot/printpilot.env
+    chmod 0640 /etc/printpilot/printpilot.env
+    find "$APP" -type d -exec chmod 0755 {} +
+    find "$APP" -type f -exec chmod 0644 {} +
+    chmod 0755 "$APP"/bin/*.php "$APP/bin/printpilotctl" "$APP/bin/printpilot-package-helper"
+    echo "Core, package-manager, preview-cache, and default-library permissions repaired."
+    ;;
+  previews)
+    if [[ "${1:-}" == "--all" ]]; then
+      runuser -u www-data -- "$APP/bin/generate-preview.php" --all --force
+    elif [[ "${1:-}" =~ ^[0-9]+$ ]]; then
+      runuser -u www-data -- "$APP/bin/generate-preview.php" --model="$1" --force
+    else
+      echo "Usage: printpilotctl previews {--all|MODEL_ID}" >&2
+      exit 2
+    fi
+    ;;
+  version)
+    cat "$APP/VERSION"
+    ;;
+  *)
+    echo "Usage: printpilotctl {status|health|scan [--all|LIBRARY_ID]|previews [--all|MODEL_ID]|backup|permissions|tailscale-setup|tailscale-status|version}" >&2
+    exit 2
+    ;;
+esac

@@ -1,0 +1,14 @@
+[Unit]
+Description=PrintPilot database and configuration backup
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/bin/php /opt/printpilot/current/bin/backup.php
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/backups/printpilot /var/log/printpilot
+TimeoutStartSec=2h

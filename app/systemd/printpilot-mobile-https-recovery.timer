@@ -1,0 +1,11 @@
+[Unit]
+Description=Reconcile PrintPilot Mobile HTTPS setup
+
+[Timer]
+OnBootSec=20s
+OnUnitInactiveSec=5min
+AccuracySec=30s
+Unit=printpilot-mobile-https-recovery.service
+
+[Install]
+WantedBy=timers.target

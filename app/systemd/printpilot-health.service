@@ -1,0 +1,13 @@
+[Unit]
+Description=PrintPilot health validation
+After=postgresql.service
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/php /opt/printpilot/current/bin/healthcheck.php
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=full
+ReadWritePaths=/var/lib/printpilot /var/log/printpilot

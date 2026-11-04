@@ -1,0 +1,429 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 027
+
+BASE=/var/lib/printpilot/packages
+INCOMING="$BASE/incoming"
+VALIDATED="$BASE/validated"
+INSTALLED="$BASE/installed"
+FAILED="$BASE/failed"
+STAGING=/var/lib/printpilot/package-staging
+LOGS="$BASE/logs"
+LOCK=/var/lib/printpilot/locks/package-manager.lock
+STATUS_PHP=/opt/printpilot/current/bin/package-status.php
+
+log() { printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*"; }
+fail() { log "ERROR: $*" >&2; exit 1; }
+valid_uuid() { [[ "${1:-}" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$ ]]; }
+valid_version() { [[ "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.+-][A-Za-z0-9.-]+)?$ ]]; }
+
+
+valid_upload_limits_payload() {
+    [[ "${1:-}" =~ ^[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+,[0-9]+$ ]]
+}
+
+valid_tailscale_payload() {
+    [[ "${1:-}" =~ ^[01],[0-9]{1,5}$ ]]
+}
+
+write_tailscale_status() {
+    local state="$1" url="${2:-}" login_url="${3:-}" message="${4:-}" temporary
+    temporary="$(mktemp /var/lib/printpilot/.tailscale-status.XXXXXX)"
+    /usr/bin/php -r '$data=["state"=>$argv[2],"url"=>$argv[3],"login_url"=>$argv[4],"message"=>$argv[5],"updated_at"=>gmdate("c")]; file_put_contents($argv[1], json_encode($data, JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT)."\n");' "$temporary" "$state" "$url" "$login_url" "$message"
+    chown root:www-data "$temporary"
+    chmod 0640 "$temporary"
+    mv -f "$temporary" /var/lib/printpilot/tailscale-status.json
+}
+
+start_tailscale_authorization() {
+    local output_file pid login_url='' backend_state='' detail='' attempt
+    output_file="$(mktemp /var/lib/printpilot/.tailscale-up.XXXXXX)"
+    chmod 0600 "$output_file"
+    tailscale up >"$output_file" 2>&1 &
+    pid=$!
+    for attempt in $(seq 1 40); do
+        login_url="$(grep -Eo 'https://login\.tailscale\.com/[^[:space:]]+' "$output_file" 2>/dev/null | head -1 || true)"
+        if [[ -n "$login_url" ]]; then
+            write_tailscale_status pending '' "$login_url" 'Approve this server in the browser. PrintPilot will detect approval and finish HTTPS automatically.'
+            log "Tailscale authorization link is available in PrintPilot Settings."
+            kill "$pid" >/dev/null 2>&1 || true
+            wait "$pid" >/dev/null 2>&1 || true
+            rm -f -- "$output_file"
+            return 0
+        fi
+        kill -0 "$pid" >/dev/null 2>&1 || break
+        sleep 0.5
+    done
+    kill "$pid" >/dev/null 2>&1 || true
+    wait "$pid" >/dev/null 2>&1 || true
+    backend_state="$(tailscale status --json 2>/dev/null | /usr/bin/php -r '$j=json_decode(stream_get_contents(STDIN),true); echo is_array($j) ? ($j["BackendState"] ?? "") : "";' 2>/dev/null || true)"
+    if [[ "$backend_state" == Running ]]; then
+        rm -f -- "$output_file"
+        return 0
+    fi
+    detail="$(tr '\n' ' ' < "$output_file" | sed -E 's/[[:space:]]+/ /g; s/^ //; s/ $//' | cut -c1-500)"
+    rm -f -- "$output_file"
+    [[ -n "$detail" ]] || detail='Tailscale returned no registration URL.'
+    write_tailscale_status failed '' '' "Tailscale authorization did not start (state: ${backend_state:-unknown}). ${detail}"
+    fail "Tailscale did not return an authorization link (state: ${backend_state:-unknown})."
+}
+
+upsert_printpilot_env() {
+    local key="$1" value="$2" env_file=/etc/printpilot/printpilot.env temporary
+    [[ -f "$env_file" ]] || fail "PrintPilot environment file is missing."
+    temporary="${env_file}.tmp.$$"
+    awk -F= -v key="$key" '$1 != key {print}' "$env_file" > "$temporary"
+    printf '%s=%s\n' "$key" "$value" >> "$temporary"
+    chown root:www-data "$temporary"
+    chmod 0640 "$temporary"
+    mv -f "$temporary" "$env_file"
+}
+
+configure_tailscale() {
+    local payload="${1:-}" enabled port url fqdn backend_state
+    valid_tailscale_payload "$payload" || fail "Mobile HTTPS payload is invalid."
+    IFS=',' read -r enabled port <<< "$payload"
+    (( port >= 1 && port <= 65535 )) || fail "The local HTTP port must be between 1 and 65535."
+    upsert_printpilot_env TAILSCALE_HTTPS "$([[ "$enabled" == 1 ]] && echo true || echo false)"
+    upsert_printpilot_env TAILSCALE_UPSTREAM_PORT "$port"
+    if [[ "$enabled" == 0 ]]; then
+        command -v tailscale >/dev/null 2>&1 && tailscale serve reset >/dev/null 2>&1 || true
+        write_tailscale_status disabled '' '' 'PrintPilot-managed Tailscale HTTPS is disabled.'
+        log "Disabled PrintPilot-managed Tailscale HTTPS."
+        return 0
+    fi
+    if ! command -v tailscale >/dev/null 2>&1; then
+        command -v curl >/dev/null 2>&1 || fail "curl is required to install Tailscale."
+        log "Installing Tailscale for mobile HTTPS."
+        if ! curl -fsSL https://tailscale.com/install.sh | sh; then
+            write_tailscale_status failed '' '' 'Tailscale could not be installed. Check Internet access and apply the setting again.'
+            fail "Tailscale installation failed."
+        fi
+    fi
+    systemctl enable --now tailscaled
+    backend_state="$(tailscale status --json 2>/dev/null | /usr/bin/php -r '$j=json_decode(stream_get_contents(STDIN),true); echo is_array($j) ? ($j["BackendState"] ?? "") : "";' 2>/dev/null || true)"
+    if [[ "$backend_state" != Running ]]; then
+        start_tailscale_authorization
+        backend_state="$(tailscale status --json 2>/dev/null | /usr/bin/php -r '$j=json_decode(stream_get_contents(STDIN),true); echo is_array($j) ? ($j["BackendState"] ?? "") : "";' 2>/dev/null || true)"
+        [[ "$backend_state" == Running ]] || return 0
+    fi
+    tailscale serve --bg "http://127.0.0.1:$port"
+    url="$(tailscale serve status 2>/dev/null | awk '$1 ~ /^https:\/\// {print $1; exit}')"
+    [[ -n "$url" ]] || { write_tailscale_status failed '' '' 'Tailscale connected, but Serve did not return an HTTPS address.'; fail "No Tailscale HTTPS URL was returned."; }
+    upsert_printpilot_env APP_URL "$url"
+    upsert_printpilot_env FORCE_SECURE_COOKIE true
+    write_tailscale_status ready "$url" '' 'Mobile HTTPS is ready.'
+    log "PrintPilot mobile HTTPS is ready: $url"
+}
+
+restore_upload_limit_files() {
+    local backup_root="$1" manifest="$backup_root/manifest" path state backup
+    [[ -f "$manifest" ]] || return 0
+    while IFS='|' read -r path state backup; do
+        [[ -n "$path" ]] || continue
+        if [[ "$state" == present && -f "$backup" ]]; then
+            install -o root -g root -m 0644 "$backup" "$path"
+        else
+            rm -f -- "$path"
+        fi
+    done < "$manifest"
+}
+
+write_upload_limit_files() {
+    local payload="$1" backup_root="$2"
+    local upload post memory execution input files version sapi directory target temporary backup_name state
+    IFS=',' read -r upload post memory execution input files <<< "$payload"
+    : > "$backup_root/manifest"
+    local found_apache=0
+    for version_dir in /etc/php/*; do
+        [[ -d "$version_dir" ]] || continue
+        version="$(basename "$version_dir")"
+        for sapi in apache2 cli; do
+            directory="/etc/php/$version/$sapi/conf.d"
+            [[ -d "$directory" ]] || continue
+            [[ "$sapi" == apache2 ]] && found_apache=1
+            target="$directory/99-printpilot-uploads.ini"
+            backup_name="$backup_root/$(printf '%s' "$target" | sha256sum | awk '{print $1}')"
+            if [[ -f "$target" ]]; then
+                cp -a "$target" "$backup_name" || return 1
+                state=present
+            else
+                state=absent
+                : > "$backup_name"
+            fi
+            printf '%s|%s|%s\n' "$target" "$state" "$backup_name" >> "$backup_root/manifest"
+            temporary="$directory/.99-printpilot-uploads.ini.$$"
+            cat > "$temporary" <<EOF
+; Managed by PrintPilot. Change through Settings > Models & Uploads.
+upload_max_filesize = ${upload}M
+post_max_size = ${post}M
+memory_limit = ${memory}M
+max_execution_time = ${execution}
+max_input_time = ${input}
+max_file_uploads = ${files}
+EOF
+            chown root:root "$temporary" || return 1
+            chmod 0644 "$temporary" || return 1
+            mv -f "$temporary" "$target" || return 1
+        done
+    done
+    (( found_apache == 1 ))
+}
+
+apply_upload_limits() {
+    local payload="${1:-}" upload post memory execution input files backup_root
+    valid_upload_limits_payload "$payload" || fail "Upload-limit payload is invalid."
+    IFS=',' read -r upload post memory execution input files <<< "$payload"
+    (( upload >= 1 && upload <= 8192 )) || fail "upload_max_filesize must be between 1M and 8192M."
+    (( post >= 2 && post <= 16384 && post > upload )) || fail "post_max_size must be larger than upload_max_filesize and no greater than 16384M."
+    (( memory >= 128 && memory <= 16384 )) || fail "memory_limit must be between 128M and 16384M."
+    (( execution >= 30 && execution <= 3600 )) || fail "max_execution_time must be between 30 and 3600 seconds."
+    (( input >= 30 && input <= 3600 )) || fail "max_input_time must be between 30 and 3600 seconds."
+    (( files >= 1 && files <= 1000 )) || fail "max_file_uploads must be between 1 and 1000."
+
+    backup_root="$(mktemp -d /var/lib/printpilot/upload-limits-backup.XXXXXX)"
+    if ! write_upload_limit_files "$payload" "$backup_root"; then
+        restore_upload_limit_files "$backup_root"
+        rm -rf "$backup_root"
+        fail "Unable to write the PrintPilot PHP upload configuration."
+    fi
+
+    # Remove the temporary troubleshooting override used before 0.11.3.
+    rm -f /etc/php/*/apache2/conf.d/99-printpilot-error-log.ini
+
+    if ! apache2ctl configtest; then
+        restore_upload_limit_files "$backup_root"
+        apache2ctl configtest >/dev/null 2>&1 || true
+        rm -rf "$backup_root"
+        fail "Apache rejected the PHP upload configuration. The previous values were restored."
+    fi
+    if systemctl is-active --quiet apache2; then
+        if ! systemctl reload apache2; then
+            restore_upload_limit_files "$backup_root"
+            apache2ctl configtest >/dev/null 2>&1 && systemctl reload apache2 >/dev/null 2>&1 || true
+            rm -rf "$backup_root"
+            fail "Apache could not reload the PHP upload configuration. The previous values were restored."
+        fi
+    fi
+    rm -rf "$backup_root"
+    log "Applied PHP upload limits: upload=${upload}M post=${post}M memory=${memory}M execution=${execution}s input=${input}s files=${files}."
+}
+
+ensure_dirs() {
+    install -d -o www-data -g www-data -m 0770 "$INCOMING"
+    install -d -o root -g www-data -m 0770 "$VALIDATED" "$INSTALLED" "$FAILED" "$LOGS"
+    install -d -o root -g root -m 0750 "$STAGING"
+    install -d -o www-data -g www-data -m 0770 /var/lib/printpilot/locks
+}
+
+status_update() {
+    local id="$1" status="$2" version="${3:-}" path="${4:-}" sha="${5:-}" error="${6:-}" metadata="${7:-}"
+    [[ -x "$STATUS_PHP" ]] || return 0
+    runuser -u www-data -- /usr/bin/php "$STATUS_PHP" \
+        --id="$id" --status="$status" --version="$version" --path="$path" --sha256="$sha" --error="$error" --metadata="$metadata" || true
+}
+
+archive_for_id() {
+    local id="$1"
+    for candidate in "$VALIDATED/$id.tar.gz" "$INCOMING/$id.tar.gz" "$FAILED/$id.tar.gz"; do
+        if [[ -f "$candidate" ]]; then
+            printf '%s' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+validate_archive_paths() {
+    local archive="$1" entry type
+    while IFS= read -r entry; do
+        [[ -n "$entry" ]] || continue
+        [[ "$entry" != /* ]] || fail "Archive contains an absolute path."
+        [[ "$entry" != ".." && "$entry" != ../* && "$entry" != */../* && "$entry" != */.. ]] || fail "Archive contains a parent-directory path."
+        [[ "$entry" != *$'\n'* && "$entry" != *$'\r'* ]] || fail "Archive contains an invalid path."
+    done < <(tar -tzf "$archive")
+    while IFS= read -r type; do
+        case "$type" in
+            l|h|b|c|p) fail "Archive contains a prohibited link or special file." ;;
+        esac
+    done < <(tar -tvzf "$archive" | awk '{print substr($1,1,1)}')
+}
+
+extract_and_verify() {
+    local archive="$1" destination="$2"
+    rm -rf "$destination"
+    install -d -o root -g root -m 0750 "$destination"
+    validate_archive_paths "$archive"
+    tar --extract --gzip --file "$archive" --directory "$destination" --no-same-owner --no-same-permissions
+
+    mapfile -t entries < <(find "$destination" -mindepth 1 -maxdepth 1 -printf '%p\n')
+    [[ ${#entries[@]} -eq 1 && -d "${entries[0]}" ]] || fail "Package must contain exactly one top-level directory."
+    PACKAGE_ROOT="${entries[0]}"
+    [[ -f "$PACKAGE_ROOT/VERSION" && -f "$PACKAGE_ROOT/PACKAGE.json" && -f "$PACKAGE_ROOT/MANIFEST.sha256" && -x "$PACKAGE_ROOT/install.sh" ]] || fail "Package is missing required installer metadata."
+
+    PACKAGE_VERSION="$(tr -d '[:space:]' < "$PACKAGE_ROOT/VERSION")"
+    valid_version "$PACKAGE_VERSION" || fail "Package version is invalid."
+    local package_values app_id json_version
+    package_values="$(/usr/bin/php -r '
+        $j=json_decode(file_get_contents($argv[1]), true, 32, JSON_THROW_ON_ERROR);
+        echo ($j["app_id"] ?? ""), "\n", ($j["version"] ?? ""), "\n", json_encode($j, JSON_UNESCAPED_SLASHES);
+    ' "$PACKAGE_ROOT/PACKAGE.json")" || fail "PACKAGE.json is invalid."
+    app_id="$(printf '%s\n' "$package_values" | sed -n '1p')"
+    json_version="$(printf '%s\n' "$package_values" | sed -n '2p')"
+    PACKAGE_METADATA="$(printf '%s\n' "$package_values" | sed -n '3p')"
+    [[ "$app_id" == printpilot || "$app_id" == printory ]] || fail "This is not a PrintPilot package."
+    [[ "$json_version" == "$PACKAGE_VERSION" ]] || fail "PACKAGE.json and VERSION do not match."
+
+    (
+        cd "$PACKAGE_ROOT"
+        sha256sum --check --quiet MANIFEST.sha256
+    ) || fail "Package manifest verification failed."
+    if [[ -x "$PACKAGE_ROOT/tests/validate-package.sh" ]]; then
+        "$PACKAGE_ROOT/tests/validate-package.sh" >/dev/null
+    fi
+}
+
+validate_package() {
+    local id="$1"
+    valid_uuid "$id" || fail "Invalid package ID."
+    ensure_dirs
+    local archive
+    archive="$(archive_for_id "$id")" || fail "Uploaded package was not found."
+    status_update "$id" validating
+    local stage="$STAGING/validate-$id"
+    extract_and_verify "$archive" "$stage"
+    local sha target
+    sha="$(sha256sum "$archive" | awk '{print $1}')"
+    target="$VALIDATED/$id.tar.gz"
+    if [[ "$archive" != "$target" ]]; then
+        mv -f "$archive" "$target"
+    fi
+    chown root:www-data "$target"
+    chmod 0640 "$target"
+    status_update "$id" validated "$PACKAGE_VERSION" "$target" "$sha" '' "$PACKAGE_METADATA"
+    log "Validated PrintPilot package $PACKAGE_VERSION ($id)."
+    rm -rf "$stage"
+}
+
+internal_install() {
+    local id="$1"
+    valid_uuid "$id" || fail "Invalid package ID."
+    ensure_dirs
+    local logfile="$LOGS/$id.log"
+    touch "$logfile"
+    chown root:www-data "$logfile"
+    chmod 0640 "$logfile"
+    exec > >(tee -a "$logfile") 2>&1
+    exec 9>"$LOCK"
+    flock -n 9 || fail "Another package operation is already running."
+
+    local archive="$VALIDATED/$id.tar.gz"
+    [[ -f "$archive" ]] || fail "Validated package archive was not found."
+    status_update "$id" installing
+    local stage="$STAGING/install-$id"
+    local error=''
+    cleanup_install() {
+        local code=$?
+        trap - EXIT
+        rm -rf "$stage"
+        if (( code != 0 )); then
+            error="Package installation failed. Review the package log."
+            status_update "$id" failed "${PACKAGE_VERSION:-}" "$archive" '' "$error" "${PACKAGE_METADATA:-}"
+        fi
+        exit "$code"
+    }
+    trap cleanup_install EXIT
+    extract_and_verify "$archive" "$stage"
+
+    local env_file=/etc/printpilot/printpilot.env fqdn app_url
+    fqdn="$(awk -F= '$1=="FQDN" {sub(/^[^=]*=/,""); print; exit}' "$env_file" 2>/dev/null || true)"
+    app_url="$(awk -F= '$1=="APP_URL" {sub(/^[^=]*=/,""); print; exit}' "$env_file" 2>/dev/null || true)"
+    [[ -n "$fqdn" ]] || fqdn="$(hostname -f 2>/dev/null || hostname)"
+    [[ -n "$app_url" ]] || app_url="http://$fqdn"
+
+    log "Installing PrintPilot $PACKAGE_VERSION from the web Package Manager."
+    "$PACKAGE_ROOT/install.sh" --non-interactive --fqdn "$fqdn" --app-url "$app_url"
+    mv -f "$archive" "$INSTALLED/$id-$PACKAGE_VERSION.tar.gz"
+    chown root:www-data "$INSTALLED/$id-$PACKAGE_VERSION.tar.gz"
+    chmod 0640 "$INSTALLED/$id-$PACKAGE_VERSION.tar.gz"
+    status_update "$id" installed "$PACKAGE_VERSION" "$INSTALLED/$id-$PACKAGE_VERSION.tar.gz" '' '' "$PACKAGE_METADATA"
+    log "PrintPilot $PACKAGE_VERSION installed successfully."
+    trap - EXIT
+    rm -rf "$stage"
+}
+
+queue_install() {
+    local id="$1"
+    valid_uuid "$id" || fail "Invalid package ID."
+    [[ -f "$VALIDATED/$id.tar.gz" ]] || fail "Package must be validated before installation."
+    status_update "$id" queued
+    local unit="printpilot-package-${id//-/}"
+    /usr/bin/systemd-run --quiet --collect --unit="$unit" --property=Type=oneshot --property=TimeoutStartSec=infinity \
+        /usr/local/sbin/printpilot-package-helper internal-install "$id"
+    log "Package installation queued."
+}
+
+internal_rollback() {
+    local version="$1"
+    valid_version "$version" || fail "Invalid release version."
+    ensure_dirs
+    local logfile="$LOGS/rollback-$version.log"
+    touch "$logfile"; chown root:www-data "$logfile"; chmod 0640 "$logfile"
+    exec > >(tee -a "$logfile") 2>&1
+    exec 9>"$LOCK"
+    flock -n 9 || fail "Another package operation is already running."
+    local target="/opt/printpilot/releases/$version" current previous
+    [[ -d "$target" && -x "$target/bin/healthcheck.php" ]] || fail "Release $version is not installed."
+    current="$(readlink -f /opt/printpilot/current || true)"
+    [[ "$current" != "$target" ]] || fail "Release $version is already active."
+    previous="$current"
+    log "Creating a pre-rollback backup."
+    /opt/printpilot/current/bin/backup.php
+    ln -sfn "$target" /opt/printpilot/current
+    systemctl reload apache2
+    if ! runuser -u www-data -- /usr/bin/php /opt/printpilot/current/bin/healthcheck.php; then
+        ln -sfn "$previous" /opt/printpilot/current
+        systemctl reload apache2 || true
+        fail "Rollback health validation failed. The prior release was restored."
+    fi
+    log "Rollback to PrintPilot $version completed successfully."
+}
+
+queue_rollback() {
+    local version="$1"
+    valid_version "$version" || fail "Invalid release version."
+    [[ -d "/opt/printpilot/releases/$version" ]] || fail "Release $version is not installed."
+    local safe="${version//[^A-Za-z0-9]/-}"
+    /usr/bin/systemd-run --quiet --collect --unit="printpilot-rollback-$safe-$(date +%s)" --property=Type=oneshot --property=TimeoutStartSec=infinity \
+        /usr/local/sbin/printpilot-package-helper internal-rollback "$version"
+    log "Rollback queued."
+}
+
+[[ $EUID -eq 0 ]] || fail "This helper must run as root."
+ensure_dirs
+command="${1:-}"
+shift || true
+
+# The browser is authorized only for the public Package Manager entry points.
+# Internal install and rollback actions are launched directly by root-owned systemd units.
+if [[ "${SUDO_USER:-}" == "www-data" ]]; then
+    case "$command" in
+        self-test|validate|queue-install|queue-rollback|apply-upload-limits|configure-tailscale) ;;
+        *) fail "The web service is not authorized for this helper action." ;;
+    esac
+fi
+
+case "$command" in
+    self-test)
+        [[ $# -eq 0 ]] || fail "self-test does not accept arguments."
+        log "Package Manager privilege self-test passed."
+        ;;
+    validate) validate_package "${1:-}" ;;
+    queue-install) queue_install "${1:-}" ;;
+    internal-install) internal_install "${1:-}" ;;
+    queue-rollback) queue_rollback "${1:-}" ;;
+    apply-upload-limits) apply_upload_limits "${1:-}" ;;
+    configure-tailscale) configure_tailscale "${1:-}" ;;
+    internal-rollback) internal_rollback "${1:-}" ;;
+    *) fail "Usage: printpilot-package-helper {self-test|validate UUID|queue-install UUID|queue-rollback VERSION|apply-upload-limits CSV|configure-tailscale ENABLED,PORT}" ;;
+esac

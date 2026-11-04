@@ -1,0 +1,2 @@
+# PrintPilot 0.5.1 and newer do not grant the web server sudo access.
+# Browser package actions are written to a restricted request queue and processed by a root-owned systemd worker.

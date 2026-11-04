@@ -1,0 +1,17 @@
+[Unit]
+Description=PrintPilot model library scanner
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=www-data
+Group=www-data
+ExecStart=/usr/bin/php /opt/printpilot/current/bin/scan-library.php --due
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectSystem=true
+TimeoutStartSec=12h

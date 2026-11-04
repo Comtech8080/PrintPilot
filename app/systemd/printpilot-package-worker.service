@@ -1,0 +1,15 @@
+[Unit]
+Description=Process queued PrintPilot Package Manager requests
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/sbin/printpilot-package-worker
+Nice=5
+IOSchedulingClass=best-effort
+IOSchedulingPriority=6
+PrivateTmp=true
+TimeoutStartSec=infinity

@@ -1,0 +1,29 @@
+<VirtualHost *:80>
+    ServerName __SERVER_NAME__
+    DocumentRoot /opt/printpilot/current/public
+
+    <Directory /opt/printpilot/current/public>
+        Options -Indexes +FollowSymLinks
+        AllowOverride None
+        AcceptPathInfo On
+        Require all granted
+        DirectoryIndex index.php
+        LimitRequestBody 2147483648
+    </Directory>
+
+    <FilesMatch "\.php$">
+        SetHandler application/x-httpd-php
+    </FilesMatch>
+
+    php_admin_value max_input_vars 5000
+    php_admin_value session.cookie_httponly 1
+    php_admin_value session.cookie_samesite Lax
+
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+    Header always set Referrer-Policy "strict-origin-when-cross-origin"
+    Header always set Permissions-Policy "camera=(), microphone=(), geolocation=()"
+
+    ErrorLog ${APACHE_LOG_DIR}/printpilot-error.log
+    CustomLog ${APACHE_LOG_DIR}/printpilot-access.log combined
+</VirtualHost>

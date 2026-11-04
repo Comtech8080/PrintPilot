@@ -1,0 +1,12 @@
+[Unit]
+Description=Recover PrintPilot Mobile HTTPS setup
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+Group=root
+ExecStart=/usr/local/sbin/printpilot-mobile-https-recovery
+TimeoutStartSec=180
+PrivateTmp=true

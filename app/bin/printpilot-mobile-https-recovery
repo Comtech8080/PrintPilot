@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 027
+
+REQUEST=/var/lib/printpilot/mobile-https-recovery.request
+LOG=/var/log/printpilot/mobile-https-recovery.log
+STATUS=/var/lib/printpilot/tailscale-status.json
+HELPER=/usr/local/sbin/printpilot-package-helper
+ENV_FILE=/etc/printpilot/printpilot.env
+LOCK=/run/printpilot-mobile-https-recovery.lock
+
+log() { printf '[%s] %s\n' "$(date -u '+%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "$LOG"; }
+write_failure() {
+    local message="$1" temporary
+    temporary="$(mktemp /var/lib/printpilot/.tailscale-status.XXXXXX)"
+    /usr/bin/php -r '$d=["state"=>"failed","url"=>"","login_url"=>"","message"=>$argv[2],"updated_at"=>gmdate("c")]; file_put_contents($argv[1],json_encode($d,JSON_UNESCAPED_SLASHES|JSON_PRETTY_PRINT)."\n");' "$temporary" "$message"
+    chown root:www-data "$temporary"
+    chmod 0640 "$temporary"
+    mv -f "$temporary" "$STATUS"
+}
+trap 'code=$?; write_failure "Mobile HTTPS recovery failed. Review /var/log/printpilot/mobile-https-recovery.log (exit $code)."; exit $code' ERR
+
+install -d -o root -g adm -m 0750 /var/log/printpilot
+exec 9>"$LOCK"
+flock -n 9 || exit 0
+
+if [[ ! -f "$REQUEST" ]]; then
+    enabled="$(awk -F= '$1=="TAILSCALE_HTTPS" {value=$2} END {print value}' "$ENV_FILE" 2>/dev/null || true)"
+    [[ "$enabled" == true ]] || exit 0
+    command -v tailscale >/dev/null 2>&1 || exit 0
+    # The timer reconciles an authorization completed outside PrintPilot. Do
+    # not repeatedly invoke `tailscale up` while approval is still outstanding.
+    backend_state="$(tailscale status --json 2>/dev/null | /usr/bin/php -r '$j=json_decode(stream_get_contents(STDIN),true); echo is_array($j) ? ($j["BackendState"] ?? "") : "";' 2>/dev/null || true)"
+    if [[ "$backend_state" != Running ]]; then
+        # Never leave a stale operation looking active forever. Authorization
+        # is the only state that legitimately waits for user interaction.
+        if [[ -f "$STATUS" ]]; then
+            status_age="$(/usr/bin/php -r '$j=json_decode(file_get_contents($argv[1]),true); $t=strtotime($j["updated_at"] ?? ""); echo $t ? max(0,time()-$t) : 0;' "$STATUS" 2>/dev/null || echo 0)"
+            has_login_url="$(/usr/bin/php -r '$j=json_decode(file_get_contents($argv[1]),true); echo !empty($j["login_url"]) ? "1" : "0";' "$STATUS" 2>/dev/null || echo 0)"
+            if [[ "$has_login_url" != 1 && "$status_age" =~ ^[0-9]+$ ]] && (( status_age > 120 )); then
+                write_failure "Tailscale did not reach the Running state (reported: ${backend_state:-unknown}). Select Set up or repair Mobile HTTPS to retry."
+            fi
+        fi
+        exit 0
+    fi
+    if grep -Eq '"state"[[:space:]]*:[[:space:]]*"ready"' "$STATUS" 2>/dev/null \
+       && tailscale serve status 2>/dev/null | grep -qE '^https://'; then
+        exit 0
+    fi
+    port="$(awk -F= '$1=="TAILSCALE_UPSTREAM_PORT" {value=$2} END {print value}' "$ENV_FILE" 2>/dev/null || true)"
+    [[ "$port" =~ ^[0-9]{1,5}$ ]] && (( port >= 1 && port <= 65535 )) || port=80
+    request_values="1,$port"
+    log 'Authorized Tailscale connection detected; finishing Mobile HTTPS automatically.'
+else
+request_values="$(/usr/bin/php -r '
+    $j=json_decode(file_get_contents($argv[1]),true,16,JSON_THROW_ON_ERROR);
+    if (!array_key_exists("enabled",$j) || !is_bool($j["enabled"])) { fwrite(STDERR,"Mobile HTTPS enabled state is missing.\n"); exit(2); }
+    $port=filter_var($j["upstream_port"] ?? null,FILTER_VALIDATE_INT,["options"=>["min_range"=>1,"max_range"=>65535]]);
+    if ($port === false) { fwrite(STDERR,"Invalid Mobile HTTPS upstream port.\n"); exit(3); }
+    echo $j["enabled"] ? "1," : "0,",$port;
+' "$REQUEST")"
+rm -f -- "$REQUEST"
+fi
+
+log 'Applying Mobile HTTPS entirely from PrintPilot Settings.'
+"$HELPER" configure-tailscale "$request_values" 2>&1 | tee -a "$LOG"
+
+if [[ "$request_values" == 0,* ]]; then
+    log 'Mobile HTTPS was disabled from PrintPilot Settings.'
+    exit 0
+fi
+
+log 'Refreshing Tailscale connection and Serve status.'
+tailscale status 2>&1 | tee -a "$LOG" || true
+tailscale serve status 2>&1 | tee -a "$LOG" || true
+
+log 'Mobile HTTPS recovery completed.'
