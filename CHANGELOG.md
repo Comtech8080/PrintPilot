@@ -1,3 +1,11 @@
+# PrintPilot 0.12.76
+
+- Fix New Folder requests being sent to a hidden form field instead of the page URL.
+- Return JSON errors for expired forms and signed-out sessions.
+- Preserve entered names and show clear recovery instructions for unexpected HTML responses.
+- Refresh folder navigation links after renaming a folder or model folder.
+- Add create/rename dialog regression tests.
+
 # PrintPilot 0.12.75
 
 - Color-coded system storage breakdown: individual libraries, PrintPilot data, backups, other system/unmeasured usage, and free space.

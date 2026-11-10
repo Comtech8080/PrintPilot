@@ -38,7 +38,7 @@ ad3bf1998e928b52a7ea0b5f061f53438f2401bf01e81aa5177ea5fa644f85ae  ./app/public/a
 cbcba9bd03ad775c29c316ab5120906854daab06032db1e736101c78f5569ece  ./app/public/api/package-status.php
 f31a6553849cca3f15df95111da674afc1d7943a35420a216b7f614f4185a60e  ./app/public/api/system-info.php
 7b7b1edaae27fa349f3e7551a8003920722ab5ab8b556de31b64f40d322a759e  ./app/public/assets/app.css
-7985794c059ea0ed5795da1d16404d3548dc974ed355e36c0f2390687de3e80e  ./app/public/assets/app.js
+e1140ac7f4017d1e2ee824337acc41c09e7b2f66831242e5da7624ff85d6c70e  ./app/public/assets/app.js
 ad03cc6b182718e6896eb36dd742e8aecbe0cebcabb9a4c9e7f9d43ce270cfee  ./app/public/assets/file-manager-menus.js
 bc40c8a15196236b2314db0856f72ca0b49980cd5413b8c852a7349f5fee0859  ./app/public/assets/jsQR.js
 c6596eb7be8581c18be736c846fb9173b69eccf6ef94c5135893ec56bd92ba08  ./app/public/assets/jsQR.LICENSE
@@ -51,7 +51,7 @@ e9595b56fed91189e37bbea2c98e864567c53df0bd2ff045916040531eb2404f  ./app/public/f
 508c07a9738c1ae08bcf1f29db363460ce3d0e957dcc2469468d65a461de4a6d  ./app/public/folder-properties.php
 f7123beeaa4395288add711dc8aaeefb7471a377988a9d0a31bf05d7a2759d11  ./app/public/geometry.php
 ba08d03f09dbf5fa7c9fccc11d1b4cf35c04b8459c8b16a715996a6b8b848854  ./app/public/image-vector-preview.php
-1f6d324cbc97421fb28656544546ed2c77141ff90f2a8f628bab164c680e756f  ./app/public/index.php
+b115f05b69b9cde72c8426cd9078909f22cfd8fcbbcfcd401e24f1c46365c4b6  ./app/public/index.php
 01255bca079e9a5bee5fba1d77d0c8b381e04ee35df8f3f042216b1509e67f15  ./app/public/layerling-geometry.php
 a7b91f6cc07fcc7839d9f7eb02be770d5f93e6bfc056c173aca04dc912dc6996  ./app/public/layerling-preview.php
 c107c374b59b5f1a91ab13a02160f2b322196b7db383680cc94e527a764d905a  ./app/public/package-download.php
@@ -112,9 +112,10 @@ b20c80b1b9b0bb5e5b7983bd6cca8b86ec6d9a3bad02b2a8613d004f27ef612d  ./app/tests/te
 ff60632ade60dea13b9fa7da85ae08012ab0cc1c530f315966b4c6120a17a4b2  ./app/tests/test-system-info.php
 851d6e549690a06c9bda0349247f9093ac3fd16ccfdce5d19aa03cf0db61f66a  ./app/tests/test-upload-reconciliation.php
 1916e14cacdad6e011893790919b8a02512ca4a0e0f8a91def5aa24ea322cce6  ./app/tests/test-viewer-triangle-limit.php
-790d730c70d36b31d039c57fc853bafc63e2c442d461cebf0f6f3f856005283d  ./CHANGELOG.md
+86d2bb0221804a7187ff279ff35ffdf2e066d8450b085493cc19c80267ba8a13  ./CHANGELOG.md
 85c88272b2d0e07c37b3a11e7a2f4632ec56d93ac6789ed488d397ffb5082354  ./install.sh
-0db1a6690663a8f7525895c0dd4c0ff3b93f997024f29e09b06a976b60d23649  ./PACKAGE.json
+3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986  ./LICENSE
+e8fe796cd5ea2132ea1478fe260946dbd26ce7c2f02d5ac851c0a4dea0a91b3d  ./PACKAGE.json
 04f7bdda3d828fc28fc105231d605250a886bac5a7b53c1f7ede0f7d603f6475  ./README.md
 b8a4e08e7872056fb19cb3088660653dca75209aba4b68a5231d9f09fb8b8220  ./scripts/build-package.sh
 7ec06f6917fe77c68413ec0c269230f161679fa92865044d41b50d3d36fb90f3  ./tests/test-authentication.php
@@ -123,7 +124,8 @@ b8a4e08e7872056fb19cb3088660653dca75209aba4b68a5231d9f09fb8b8220  ./scripts/buil
 2cc5795235983d08dccad3006f22797ceedd2c1307e2e4909d14a29844558bd4  ./tests/test-filament-tags-and-file-metadata.php
 d072656af61b9bacc622728d561087904d4684c5b90b0c3b343b7c938fb6963c  ./tests/test-file-utilities.php
 963b22b6e6d2cf5903511b027904be1109c83dc743cb8b3c062dae3cdd866f56  ./tests/test-folder-chart.cjs
-a6b31fb7b5d6967048d00a20dec0f85174bafa69d125a137623e7da74bf9842e  ./tests/test-folder-dialog.cjs
+7bb89644d6e01a2d28ae52e142ffcb7f60a8f8eacfffe80f91a0e1494207589a  ./tests/test-folder-dialog.cjs
+1281aa2740a04477932cdbce9cab7b9c112c8267ad40a0703a5f5146c59fcf88  ./tests/test-folder-rename.cjs
 b20c80b1b9b0bb5e5b7983bd6cca8b86ec6d9a3bad02b2a8613d004f27ef612d  ./tests/test-high-poly-stl.php
 476fe3900b3fba0c8d7322597247c5b8906ecdebc70136f6cd67df78710428b3  ./tests/test-image-vector-workflow.php
 0a308b02ed3fb62cbb6435408372b82847673c92397bcbee4a0cba363527d443  ./tests/test-layerling-workflow.php
@@ -131,5 +133,5 @@ b20c80b1b9b0bb5e5b7983bd6cca8b86ec6d9a3bad02b2a8613d004f27ef612d  ./tests/test-h
 ab2646eb938926cf3839a7a04a1310898c1811c2bb31a603557eac1a677bed6d  ./tests/test-storage-capacity.cjs
 7ce6e0b26930346bbebcdf588b711feafbef0e875ccc977c098a244d1cc2f842  ./tests/test-svg-workflow.php
 851d6e549690a06c9bda0349247f9093ac3fd16ccfdce5d19aa03cf0db61f66a  ./tests/test-upload-reconciliation.php
-65fbb08c5d73ee5d91d3218f9c2552aa3914b4dc6db4ad22d27ab02b7c23fc7b  ./tests/validate-package.sh
-91dc62298a24965e29726e2a92345462d240344a4bf6fc94a40eb88d06e1749b  ./VERSION
+544b1e2650bae580e632799c3927ea8cfc433eaecb4e49fcb5a80cc3e9810a6d  ./tests/validate-package.sh
+ed210073b70a75ecfede0b69075fe43d30e78266e50c8ec681011169742be16f  ./VERSION

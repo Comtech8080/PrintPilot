@@ -19,6 +19,7 @@ if command -v node >/dev/null 2>&1; then
   node --check "$ROOT/app/public/assets/file-manager-menus.js"
   node "$ROOT/tests/test-clipboard.cjs"
   node "$ROOT/tests/test-folder-dialog.cjs"
+  node "$ROOT/tests/test-folder-rename.cjs"
   node "$ROOT/tests/test-filament-form.cjs"
   node "$ROOT/tests/test-storage-capacity.cjs"
   node "$ROOT/tests/test-folder-chart.cjs"

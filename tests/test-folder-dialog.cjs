@@ -9,10 +9,15 @@ async function run(ok, message) {
     const input = { value: '! To Print', removeAttribute() {}, setAttribute() {}, focus() { focused = true; } };
     const error = {hidden: true};
     const button = {disabled: false};
-    const form = {elements: {namedItem: () => input}, querySelector: s => s === '#new-folder-error' ? error : button, addEventListener: (_, fn) => handler = fn};
+    const form = {action: {toString: () => '[object HTMLInputElement]'}, getAttribute: () => null, elements: {namedItem: () => input}, querySelector: s => s === '#new-folder-error' ? error : button, addEventListener: (_, fn) => handler = fn};
     vm.runInNewContext(source.slice(start, end), {
         newFolderDialog: {querySelector: () => form},
-        FormData: class {}, fetch: async () => ({ok, json: async () => ({status: ok ? 'ok' : 'error', message})}),
+        FormData: class {}, fetch: async (url, options) => {
+            assert.equal(url, 'http://localhost/');
+            assert.equal(options.method, 'POST');
+            assert.equal(options.headers.Accept, 'application/json');
+            return {ok, json: async () => { if (message === 'HTML') throw new SyntaxError('Unexpected token <'); return {status: ok ? 'ok' : 'error', message}; }};
+        },
         persistNavigationState: () => { saved = true; },
         window: {location: {href: 'http://localhost/', reload: () => { reloaded = true; }}},
     });
@@ -21,10 +26,11 @@ async function run(ok, message) {
     assert.equal(input.value, '! To Print');
     assert.equal(reloaded, ok);
     assert.equal(saved, ok);
-    if (!ok) { assert.equal(error.hidden, false); assert.equal(error.textContent, message); assert.equal(focused, true); }
+    if (!ok) { assert.equal(error.hidden, false); if (message === 'HTML') assert.match(error.textContent, /unexpected response.*check whether the folder exists/); else assert.equal(error.textContent, message); assert.equal(focused, true); }
 }
 (async () => {
     for (const message of ['Please enter a folder name.', 'A folder with this name already exists.', 'This folder name is reserved and cannot be used.']) await run(false, message);
+    await run(false, 'HTML');
     await run(true);
     console.log('Folder dialog tests passed.');
 })().catch(e => { console.error(e); process.exit(1); });

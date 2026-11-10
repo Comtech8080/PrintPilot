@@ -831,7 +831,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         http_response_code(413);
         exit('<!doctype html><html><body><h1>Upload too large</h1><p>' . e($message) . '</p></body></html>');
     }
-    verify_csrf();
+    try {
+        verify_csrf();
+    } catch (Throwable $exception) {
+        if (wants_json_response()) {
+            json_response(['status' => 'error', 'message' => $exception->getMessage()], 419);
+        }
+        throw $exception;
+    }
     $action = post_string('action');
 
     try {
@@ -897,6 +904,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             redirect_to('login');
         }
 
+        if (wants_json_response() && current_user() === null) {
+            json_response(['status' => 'error', 'message' => 'Your session expired. Refresh the page and sign in again before retrying.'], 401);
+        }
         $user = require_authentication();
         if (!is_anonymous_user($user) && mfa_policy_requires_enrollment($user) && !in_array($action, ['begin_mfa_enrollment', 'confirm_mfa_enrollment', 'logout'], true)) {
             $_SESSION['mfa_enrollment_required'] = true;

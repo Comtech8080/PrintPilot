@@ -590,11 +590,13 @@ if (fileManager) {
         input.removeAttribute('aria-invalid');
         submit.disabled = true;
         try {
-            const response = await fetch(newFolderForm.action || window.location.href, {
+            const response = await fetch(newFolderForm.getAttribute('action') || window.location.href, {
                 method: 'POST', body: new FormData(newFolderForm),
                 headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
             });
-            const result = await response.json();
+            const result = await response.json().catch(() => {
+                throw new Error('The server returned an unexpected response. Refresh the page and sign in again if prompted, then check whether the folder exists before retrying.');
+            });
             if (!response.ok || result.status !== 'ok') {
                 throw new Error(result.message || 'Unable to create the folder.');
             }
@@ -1423,13 +1425,16 @@ if (fileManager) {
         if (selected.length !== 1) return;
         const item = selected[0];
         const submitButton = renameForm.querySelector('button[type="submit"], button:not([type])');
+        if (submitButton?.disabled) return;
         if (submitButton) submitButton.disabled = true;
         try {
             const response = await fetch(window.location.href, {
                 method: 'POST', body: new FormData(renameForm), credentials: 'same-origin',
                 headers: { 'X-Requested-With': 'XMLHttpRequest', 'Accept': 'application/json' },
             });
-            const payload = await response.json().catch(() => null);
+            const payload = await response.json().catch(() => {
+                throw new Error('The server returned an unexpected response. Refresh the page and sign in again if prompted, then check the folder name before retrying.');
+            });
             if (!response.ok || payload?.status !== 'ok') throw new Error(payload?.message || `Rename failed (${response.status}).`);
             const newName = payload.name || renameForm.elements.new_name.value;
             item.dataset.itemName = newName;
@@ -1437,6 +1442,11 @@ if (fileManager) {
             item.querySelector('[data-context-actions] summary')?.setAttribute('aria-label', `Actions for ${newName}`);
             if (inspectorTitle && activeItem === item) inspectorTitle.textContent = newName;
             renameDialog.close();
+            // Refresh every folder link and drag/drop target after a path change.
+            if (item.dataset.itemKind !== 'file') {
+                persistNavigationState();
+                window.location.reload();
+            }
         } catch (error) {
             window.alert(error instanceof Error ? error.message : 'Rename failed.');
         } finally {
