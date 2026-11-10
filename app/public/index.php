@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 require_once __DIR__ . '/../src/bootstrap.php';
+require_once __DIR__ . '/../src/github_updates.php';
 start_secure_session();
 
 function redirect_to(string $page, array $params = []): never
@@ -930,6 +931,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'cancel_svg_conversion' => 'upload_models',
             'preview_image_vectorization' => 'upload_models', 'save_image_vectorization' => 'upload_models',
             'cancel_image_vectorization' => 'upload_models',
+            'github_save_access' => 'manage_packages', 'github_check_update' => 'manage_packages', 'github_download_update' => 'manage_packages',
             'upload_package' => 'manage_packages', 'install_package' => 'manage_packages',
             'rollback_release' => 'manage_packages', 'add_printer' => 'manage_print_jobs',
             'add_print_job' => 'manage_print_jobs', 'update_job_status' => 'manage_print_jobs',
@@ -2598,6 +2600,35 @@ SQL,
             redirect_to('model', ['id' => $modelId]);
         }
 
+        if ($action === 'github_save_access') {
+            require_permission($user, 'manage_packages');
+            $token = trim(post_string('github_token'));
+            if (post_string('remove_github_token') === '1') {
+                save_setting('updates.github_token', '');
+            } elseif ($token !== '') {
+                if (strlen($token) > 255 || !preg_match('/^[A-Za-z0-9_]+$/D', $token)) throw new InvalidArgumentException('Enter a valid GitHub access token.');
+                save_setting('updates.github_token', encrypt_mfa_secret($token));
+            }
+            save_setting('updates.github_release', null);
+            flash('success', 'GitHub access saved. Check for updates to test the connection.');
+            redirect_to('packages');
+        }
+        if ($action === 'github_check_update') {
+            require_permission($user, 'manage_packages');
+            save_setting('updates.github_release', null);
+            $release = github_check_update();
+            save_setting('updates.github_release', $release);
+            flash('success', $release['available'] ? 'A new PrintPilot update is available.' : 'PrintPilot is up to date.');
+            redirect_to('packages');
+        }
+        if ($action === 'github_download_update') {
+            require_permission($user, 'manage_packages');
+            $id = github_download_update($user, post_string('release_version'));
+            audit('package.github_downloaded', 'package_upload', null, 'GitHub update downloaded and queued for validation', ['package_id' => $id]);
+            flash('success', 'Update downloaded. When validation finishes, choose Install package below.');
+            redirect_to('packages', ['watch' => $id]);
+        }
+
         if ($action === 'upload_package') {
             require_permission($user, 'manage_packages');
             if (!isset($_FILES['package_file']) || !is_array($_FILES['package_file'])) {
@@ -2973,7 +3004,7 @@ SQL,
             'add_print_job', 'update_job_status' => 'jobs',
             'add_spool', 'clone_spool', 'update_spool', 'assign_spool_tag', 'unassign_spool_tag', 'delete_spool' => 'inventory',
             'add_empty_spool_preset', 'update_empty_spool_preset', 'toggle_empty_spool_preset', 'delete_empty_spool_preset', 'move_empty_spool_preset' => 'settings',
-            'upload_package', 'install_package', 'rollback_release' => 'packages',
+            'github_save_access', 'github_check_update', 'github_download_update', 'upload_package', 'install_package', 'rollback_release' => 'packages',
             default => 'dashboard',
         };
         if (in_array($action, ['convert_model_to_3mf', 'preview_svg_conversion', 'preview_image_vectorization'], true)) {
@@ -3762,6 +3793,7 @@ $title = page_title($page);
     $releasePaths = array_slice($releasePaths, 0, 10);
     $watchPackage = (string) ($_GET['watch'] ?? '');
 ?>
+<?php require __DIR__ . '/../src/github_updates_panel.php'; ?>
 <div class="content-grid two-thirds">
 <section class="panel"><div class="panel-header"><div><h2>Package history</h2><p>Validate, install, and review cumulative PrintPilot packages.</p></div><span class="badge badge-success">Current v<?= e(app_version()) ?></span></div>
 <?php if ($watchPackage !== ''): ?><div class="callout" data-package-watch="<?= e($watchPackage) ?>"><strong>Package operation in progress</strong><p data-package-watch-message>Checking package status…</p></div><?php endif; ?>

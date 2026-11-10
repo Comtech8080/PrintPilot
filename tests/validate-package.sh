@@ -25,32 +25,34 @@ if command -v node >/dev/null 2>&1; then
   node "$ROOT/tests/test-folder-chart.cjs"
 fi
 
-if [[ -x /usr/bin/php ]]; then
-  /usr/bin/php "$ROOT/app/tests/test-multipart-3mf.php"
-  /usr/bin/php "$ROOT/app/tests/test-high-poly-stl.php"
-  /usr/bin/php "$ROOT/app/tests/test-viewer-triangle-limit.php"
-  /usr/bin/php "$ROOT/app/tests/test-authentication.php"
-  /usr/bin/php "$ROOT/app/tests/test-authentication-settings.php"
-  /usr/bin/php "$ROOT/app/tests/test-file-utilities.php"
-  /usr/bin/php "$ROOT/app/tests/test-menu-markup.php"
-  /usr/bin/php "$ROOT/app/tests/test-system-info.php"
-  /usr/bin/php "$ROOT/app/tests/test-storage-breakdown.php"
-  /usr/bin/php "$ROOT/app/tests/test-filament-usage.php"
-  /usr/bin/php "$ROOT/app/tests/test-filament-estimate.php"
-  /usr/bin/php "$ROOT/app/tests/test-folder-names.php"
-  /usr/bin/php "$ROOT/app/tests/test-folder-copy-properties.php"
-  /usr/bin/php "$ROOT/app/tests/test-layerling-workflow.php"
-  /usr/bin/php "$ROOT/app/tests/test-upload-reconciliation.php"
-  /usr/bin/php "$ROOT/app/tests/test-svg-workflow.php"
-  /usr/bin/php "$ROOT/app/tests/test-image-vector-workflow.php"
-  /usr/bin/php "$ROOT/app/tests/test-filament-tags-and-file-metadata.php"
-  if /usr/bin/php -r 'exit(function_exists("mb_strtolower") ? 0 : 1);'; then
-    /usr/bin/php "$ROOT/app/tests/test-model-launch.php"
+if command -v php >/dev/null 2>&1; then
+  php "$ROOT/app/tests/test-github-updates.php"
+  php -n "$ROOT/app/tests/test-github-transport.php"
+  php "$ROOT/app/tests/test-multipart-3mf.php"
+  php "$ROOT/app/tests/test-high-poly-stl.php"
+  php "$ROOT/app/tests/test-viewer-triangle-limit.php"
+  php "$ROOT/app/tests/test-authentication.php"
+  php "$ROOT/app/tests/test-authentication-settings.php"
+  php "$ROOT/app/tests/test-file-utilities.php"
+  php "$ROOT/app/tests/test-menu-markup.php"
+  php "$ROOT/app/tests/test-system-info.php"
+  php "$ROOT/app/tests/test-storage-breakdown.php"
+  php "$ROOT/app/tests/test-filament-usage.php"
+  php "$ROOT/app/tests/test-filament-estimate.php"
+  php "$ROOT/app/tests/test-folder-names.php"
+  php "$ROOT/app/tests/test-folder-copy-properties.php"
+  php "$ROOT/app/tests/test-layerling-workflow.php"
+  php "$ROOT/app/tests/test-upload-reconciliation.php"
+  php "$ROOT/app/tests/test-svg-workflow.php"
+  php "$ROOT/app/tests/test-image-vector-workflow.php"
+  php "$ROOT/app/tests/test-filament-tags-and-file-metadata.php"
+  if php -r 'exit(function_exists("mb_strtolower") ? 0 : 1);'; then
+    php "$ROOT/app/tests/test-model-launch.php"
   else
     echo "PHP mbstring extension unavailable in build container; model-launch runtime test skipped." >&2
   fi
-  if /usr/bin/php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then
-    /usr/bin/php "$ROOT/app/tests/test-model-to-3mf.php"
+  if php -r 'exit(class_exists("ZipArchive") ? 0 : 1);'; then
+    php "$ROOT/app/tests/test-model-to-3mf.php"
   else
     echo "PHP ZIP extension unavailable in build container; model-to-3mf runtime test skipped." >&2
   fi

@@ -1,3 +1,36 @@
+# PrintPilot
+
+## Updates from GitHub (0.12.77 and later)
+
+Install 0.12.77 once using Package Manager's existing upload option. Then open
+Package Manager > Update from GitHub. For the private Comtech8080/PrintPilot
+repository, save a fine-grained GitHub token limited to this repository with
+Contents: Read-only. Leave the token blank on later saves to keep it, or choose
+Remove saved token to clear it. The server encrypts it using its APP_KEY.
+
+Choose Check for updates, Download update, then Install package after validation
+succeeds. No installation starts automatically. Existing backups, health checks,
+and rollback remain in use. Internet access from the server is required. GitHub
+connection access in ChatGPT is separate from the application's token.
+
+Updates use published stable releases with printpilot-VERSION.tar.gz and
+printpilot-VERSION.tar.gz.sha256 assets, not GitHub's automatic source archives.
+Only versions newer than the installed version are offered. A failed download
+or checksum check does not modify the installed application.
+
+### Publishing updates
+
+Update VERSION, PACKAGE.json and CHANGELOG.md, commit, then push a matching tag
+such as v0.12.78. The GitHub Actions release workflow validates the package and
+publishes the installer and checksum. It can also be started manually for the
+version on the chosen branch. Existing releases are not overwritten.
+
+For a local build, run bash scripts/build-package.sh (PHP, Node.js and Python 3
+are needed for all build checks). The Python builder excludes repository metadata
+and workflow files and preserves executable scripts in the installer.
+
+## Earlier installation and feature notes
+
 # PrintPilot 0.12.10
 
 **Settings → Mobile HTTPS** owns the complete setup. Select **Set up or repair Mobile HTTPS** to install Tailscale, start its service, authorize the server, configure HTTPS Serve, verify the address, and repair the connection without SSH commands.

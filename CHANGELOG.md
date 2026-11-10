@@ -1,3 +1,10 @@
+# PrintPilot 0.12.77
+
+- Add GitHub update checks and verified installer downloads in Package Manager.
+- Encrypt private-repository tokens, restrict download destinations, and verify checksums before validation.
+- Keep existing installation backup, health checks, and rollback workflow.
+- Add tagged GitHub release publishing and clean cumulative package builds.
+
 # PrintPilot 0.12.76
 
 - Fix New Folder requests being sent to a hidden form field instead of the page URL.

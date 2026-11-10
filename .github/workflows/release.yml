@@ -1,0 +1,32 @@
+name: Publish PrintPilot update
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: printpilot-release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install test dependencies
+        run: sudo apt-get update && sudo apt-get install -y php-cli php-mbstring php-xml php-zip php-gd php-curl php-pgsql
+      - name: Validate tag and build installer
+        shell: bash
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo 'Tag must match VERSION'; exit 1
+          fi
+          bash scripts/build-package.sh "$RUNNER_TEMP/printpilot-$version.tar.gz"
+      - name: Publish installer and checksum
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          version="$(tr -d '[:space:]' < VERSION)"
+          gh release create "v$version" "$RUNNER_TEMP/printpilot-$version.tar.gz" "$RUNNER_TEMP/printpilot-$version.tar.gz.sha256" --target "$GITHUB_SHA" --title "PrintPilot $version" --generate-notes --latest
