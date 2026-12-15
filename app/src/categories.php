@@ -808,20 +808,27 @@ function rename_model_file(int $fileId, string $newName): array
     if ($newName === '') {
         throw new InvalidArgumentException('Enter a valid filename.');
     }
-    if (strcasecmp($newName, (string) $file['filename']) === 0) {
+    if ($newName === (string) $file['filename']) {
         return $file;
     }
     $library = library_by_id((int) $file['library_id'], true);
     $source = library_absolute_path($library, (string) $file['relative_path']);
-    $destinationRelative = normalize_library_relative_path((string) $file['model_path'], false) . '/' . $newName;
-    $destination = library_absolute_path($library, $destinationRelative);
-    if (file_exists($destination)) {
-        throw new RuntimeException('A file with that name already exists in this model folder.');
+    if (!is_file($source)) {
+        throw new RuntimeException('The source file no longer exists.');
+    }
+    $parent = relative_parent_path((string) $file['relative_path']);
+    $destinationRelative = ($parent === '' ? '' : $parent . '/') . $newName;
+    $destination = library_absolute_path($library, $parent) . DIRECTORY_SEPARATOR . $newName;
+    $caseOnly = strcasecmp($newName, (string) $file['filename']) === 0;
+    $sameEntry = $caseOnly && !in_array($newName, scandir(dirname($source)) ?: [], true) && realpath($destination) === $source;
+    if ((file_exists($destination) || is_link($destination)) && !$sameEntry) {
+        throw new RuntimeException('A file with that name already exists in this folder.');
     }
     if (!@rename($source, $destination)) {
         throw new RuntimeException('Unable to rename the file on disk.');
     }
     try {
+        db_transaction(static function () use ($file, $fileId, $newName, $destinationRelative, $destination): void {
         db_execute(
             'UPDATE model_files SET filename = :filename, relative_path = :path, extension = :extension, media_type = :media_type, updated_at = NOW() WHERE id = :id',
             [
@@ -832,6 +839,16 @@ function rename_model_file(int $fileId, string $newName): array
                 'id' => $fileId,
             ]
         );
+        $modelPath = (string) $file['model_path'];
+        if (str_starts_with($modelPath, '@file/') || str_starts_with($modelPath, '@root/')) {
+            $rootModel = str_starts_with($modelPath, '@root/');
+            $name = $rootModel ? pathinfo($newName, PATHINFO_FILENAME) : $newName;
+            $newModelPath = $rootModel ? '@root/' . $name : '@file/' . $destinationRelative;
+            db_execute('UPDATE models SET relative_path = :path, name = :name, slug = :slug, updated_at = NOW() WHERE id = :id', [
+                'path' => $newModelPath, 'name' => $name, 'slug' => slugify($name), 'id' => (int) $file['model_id'],
+            ]);
+        }
+        });
     } catch (Throwable $exception) {
         @rename($destination, $source);
         throw $exception;
