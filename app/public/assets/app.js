@@ -1416,6 +1416,8 @@ if (fileManager) {
         renameForm.elements.item_id.value = item.dataset.itemId || '';
         const input = renameDialog.querySelector('[data-rename-input]');
         if (input) { input.value = item.dataset.itemName || ''; window.setTimeout(() => { input.focus(); input.select(); }, 30); }
+        const errorBox = renameDialog.querySelector('#rename-item-error');
+        if (errorBox) { errorBox.hidden = true; errorBox.textContent = ''; }
         renameDialog.showModal();
     };
 
@@ -1448,7 +1450,8 @@ if (fileManager) {
                 window.location.reload();
             }
         } catch (error) {
-            window.alert(error instanceof Error ? error.message : 'Rename failed.');
+            const errorBox = renameDialog.querySelector('#rename-item-error');
+            if (errorBox) { errorBox.textContent = error instanceof Error ? error.message : 'Rename failed.'; errorBox.hidden = false; }
         } finally {
             if (submitButton) submitButton.disabled = false;
         }
