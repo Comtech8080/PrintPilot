@@ -3179,17 +3179,61 @@ $title = page_title($page);
     $q = trim((string) ($_GET['q'] ?? ''));
     $libraryFilter = (int) ($_GET['library_id'] ?? 0);
     $params = [];
-    $where = ["m.missing_at IS NULL", "m.relative_path NOT LIKE '@file/%'"];
-    if ($q !== '') { $where[] = '(m.name ILIKE :q OR m.creator_name ILIKE :q OR m.relative_path ILIKE :q OR EXISTS (SELECT 1 FROM model_tags mt JOIN tags t ON t.id = mt.tag_id WHERE mt.model_id = m.id AND t.name ILIKE :q))'; $params['q'] = '%' . $q . '%'; }
+    $where = ["m.missing_at IS NULL"];
+    if ($q === '') {
+        $where[] = "m.relative_path NOT LIKE '@file/%'";
+    } else {
+        $where[] = <<<'SQL'
+(
+    m.name ILIKE :q
+    OR COALESCE(m.description, '') ILIKE :q
+    OR COALESCE(m.creator_name, '') ILIKE :q
+    OR m.relative_path ILIKE :q
+    OR COALESCE(c.name, '') ILIKE :q
+    OR COALESCE(c.relative_path, '') ILIKE :q
+    OR EXISTS (
+        SELECT 1
+        FROM model_tags mt
+        JOIN tags t ON t.id = mt.tag_id
+        WHERE mt.model_id = m.id
+          AND t.name ILIKE :q
+    )
+    OR EXISTS (
+        SELECT 1
+        FROM model_files search_mf
+        LEFT JOIN model_file_metadata search_meta ON search_meta.model_file_id = search_mf.id
+        WHERE search_mf.model_id = m.id
+          AND search_mf.missing_at IS NULL
+          AND (
+              search_mf.filename ILIKE :q
+              OR search_mf.relative_path ILIKE :q
+              OR COALESCE(search_meta.display_title, '') ILIKE :q
+              OR COALESCE(search_meta.description, '') ILIKE :q
+              OR COALESCE(search_meta.creator_name, '') ILIKE :q
+              OR COALESCE(search_meta.tags, '') ILIKE :q
+              OR COALESCE(search_meta.project_name, '') ILIKE :q
+              OR COALESCE(search_meta.notes, '') ILIKE :q
+              OR COALESCE(search_meta.material, '') ILIKE :q
+          )
+    )
+)
+SQL;
+        $params['q'] = '%' . $q . '%';
+    }
     if ($libraryFilter > 0) { $where[] = 'm.library_id = :library_id'; $params['library_id'] = $libraryFilter; }
-    $models = db_all('SELECT m.*, l.name AS library_name, c.relative_path AS category_path, pf.id AS preview_id, (SELECT COUNT(*) FROM model_files mf WHERE mf.model_id = m.id AND mf.missing_at IS NULL) AS file_count, (SELECT COALESCE(SUM(size_bytes),0) FROM model_files mf WHERE mf.model_id = m.id AND mf.missing_at IS NULL) AS total_size FROM models m JOIN libraries l ON l.id = m.library_id LEFT JOIN categories c ON c.id = m.category_id LEFT JOIN model_files pf ON pf.id = m.preview_file_id WHERE ' . implode(' AND ', $where) . ' ORDER BY m.updated_at DESC LIMIT 500', $params);
+    $models = db_all('SELECT m.*, l.name AS library_name, c.relative_path AS category_path, pf.id AS preview_id, (SELECT mf.id FROM model_files mf WHERE mf.model_id = m.id AND mf.missing_at IS NULL ORDER BY mf.is_primary DESC, mf.is_preview DESC, mf.id LIMIT 1) AS result_file_id, (SELECT COUNT(*) FROM model_files mf WHERE mf.model_id = m.id AND mf.missing_at IS NULL) AS file_count, (SELECT COALESCE(SUM(size_bytes),0) FROM model_files mf WHERE mf.model_id = m.id AND mf.missing_at IS NULL) AS total_size FROM models m JOIN libraries l ON l.id = m.library_id LEFT JOIN categories c ON c.id = m.category_id LEFT JOIN model_files pf ON pf.id = m.preview_file_id WHERE ' . implode(' AND ', $where) . ' ORDER BY m.updated_at DESC LIMIT 500', $params);
     $libraries = db_all('SELECT id, name, mode FROM libraries ORDER BY name');
     $allCategories = db_all('SELECT id, library_id, name, relative_path FROM categories WHERE missing_at IS NULL ORDER BY library_id, relative_path');
     $categoriesByLibrary = [];
     foreach ($allCategories as $category) $categoriesByLibrary[(int) $category['library_id']][] = $category;
 ?>
-<section class="panel"><div class="toolbar"><form method="get" class="filter-form"><input type="hidden" name="page" value="models"><input name="q" value="<?= e($q) ?>" placeholder="Search models, folders, creators, or tags"><select name="library_id"><option value="0">All libraries</option><?php foreach ($libraries as $library): ?><option value="<?= (int) $library['id'] ?>" <?= $libraryFilter === (int) $library['id'] ? 'selected' : '' ?>><?= e((string) $library['name']) ?></option><?php endforeach; ?></select><button class="button secondary" type="submit">Search</button></form><div class="toolbar-actions"><a class="button secondary" href="?page=browser<?= $libraryFilter > 0 ? '&library_id=' . $libraryFilter : '' ?>">File Manager</a><button class="button primary" data-dialog-open="upload-dialog">Add model</button></div></div></section>
-<?php if ($models === []): ?><section class="panel empty-state"><strong>No matching models</strong><p>Add a library, upload a model, browse a category, or adjust the search.</p></section><?php else: ?><div class="model-grid"><?php foreach ($models as $model): ?><a class="model-card" href="?page=model&id=<?= (int) $model['id'] ?>"><?= model_preview_markup($model) ?><div class="model-card-body"><strong><?= e((string) $model['name']) ?></strong><small><?= e((string) $model['library_name']) ?><?= $model['category_path'] ? ' / ' . e((string) $model['category_path']) : '' ?></small><div class="card-meta"><span><?= (int) $model['file_count'] ?> files</span><span><?= e(human_bytes($model['total_size'])) ?></span></div></div></a><?php endforeach; ?></div><?php endif; ?>
+<section class="panel"><div class="toolbar"><form method="get" class="filter-form"><input type="hidden" name="page" value="models"><input name="q" value="<?= e($q) ?>" placeholder="Search models, files, folders, creators, tags, or metadata"><select name="library_id"><option value="0">All libraries</option><?php foreach ($libraries as $library): ?><option value="<?= (int) $library['id'] ?>" <?= $libraryFilter === (int) $library['id'] ? 'selected' : '' ?>><?= e((string) $library['name']) ?></option><?php endforeach; ?></select><button class="button secondary" type="submit">Search</button></form><div class="toolbar-actions"><a class="button secondary" href="?page=browser<?= $libraryFilter > 0 ? '&library_id=' . $libraryFilter : '' ?>">File Manager</a><button class="button primary" data-dialog-open="upload-dialog">Add model</button></div></div></section>
+<?php if ($models === []): ?><section class="panel empty-state"><strong>No matching models or files</strong><p>Add a library, upload a model, browse a category, or adjust the search.</p></section><?php else: ?><div class="model-grid"><?php foreach ($models as $model):
+    $standaloneSearchResult = str_starts_with((string) $model['relative_path'], '@file/');
+    $modelResultUrl = $standaloneSearchResult && !empty($model['result_file_id'])
+        ? '?page=file&id=' . (int) $model['result_file_id']
+        : '?page=model&id=' . (int) $model['id'];
+?><a class="model-card" href="<?= e($modelResultUrl) ?>"><?= model_preview_markup($model) ?><div class="model-card-body"><strong><?= e((string) $model['name']) ?></strong><small><?= e((string) $model['library_name']) ?><?= $model['category_path'] ? ' / ' . e((string) $model['category_path']) : '' ?><?= $standaloneSearchResult ? ' · File' : '' ?></small><div class="card-meta"><span><?= (int) $model['file_count'] ?> files</span><span><?= e(human_bytes($model['total_size'])) ?></span></div></div></a><?php endforeach; ?></div><?php endif; ?>
 <dialog id="upload-dialog"><form method="post" enctype="multipart/form-data" class="dialog-form ajax-upload-form" data-upload-form data-upload-kind="model" data-max-file-bytes="<?= effective_model_upload_limit_mb() * 1024 * 1024 ?>" data-max-batch-bytes="<?= effective_upload_batch_limit_bytes() ?>" data-max-files="<?= effective_max_file_uploads() ?>"><div class="dialog-header"><h2>Add a model</h2><button type="button" class="icon-button" data-dialog-close>×</button></div><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="upload_model"><label>Model name<input name="model_name" required data-model-name></label><label>Writable library<select name="library_id" required data-library-select><?php foreach ($libraries as $library): if ($library['mode'] === 'read_only') continue; ?><option value="<?= (int) $library['id'] ?>"><?= e((string) $library['name']) ?></option><?php endforeach; ?></select></label><label>Category<select name="category_path" data-category-select><?php foreach ($libraries as $library): if ($library['mode'] === 'read_only') continue; echo category_options_markup($categoriesByLibrary[(int) $library['id']] ?? [], (int) $library['id']); endforeach; ?></select></label><div class="upload-drop-zone" data-upload-drop-zone tabindex="0"><strong>Drop model files or a folder here</strong><span>STL, 3MF, OBJ, PLY, GLB/GLTF, images, PDF, text, JSON, and ZIP</span><div class="drop-zone-actions"><button type="button" class="button secondary small" data-browse-files>Browse files</button><button type="button" class="button secondary small" data-browse-folder>Browse folder</button></div></div><input class="visually-hidden" name="model_files[]" type="file" multiple data-file-input accept=".stl,.3mf,.obj,.ply,.glb,.gltf,.step,.stp,.gcode,.bgcode,.amf,.scad,.fcstd,.jpg,.jpeg,.png,.bmp,.webp,.gif,.pdf,.txt,.md,.json,.dxf,.svg,.zip"><input class="visually-hidden" type="file" multiple webkitdirectory directory data-folder-input><div class="upload-queue" data-upload-queue hidden></div><div class="upload-progress" data-upload-progress hidden><span data-upload-progress-bar></span></div><div class="upload-status-line"><p class="upload-status" data-upload-status></p><button type="button" class="upload-inline-cancel" data-upload-cancel hidden>Cancel</button></div><div class="dialog-actions"><button type="button" class="button secondary" data-dialog-close>Close</button><button class="button primary" type="submit" data-upload-submit>Upload model</button></div></form></dialog>
 <?php elseif ($page === 'model'):
     $modelId = (int) ($_GET['id'] ?? 0);
