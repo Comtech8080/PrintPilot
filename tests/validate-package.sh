@@ -42,6 +42,7 @@ if command -v php >/dev/null 2>&1; then
   php "$ROOT/app/tests/test-filament-estimate.php"
   php "$ROOT/app/tests/test-folder-names.php"
   php "$ROOT/app/tests/test-folder-copy-properties.php"
+  php "$ROOT/app/tests/test-file-rename.php"
   php "$ROOT/app/tests/test-layerling-workflow.php"
   php "$ROOT/app/tests/test-upload-reconciliation.php"
   php "$ROOT/app/tests/test-svg-workflow.php"
