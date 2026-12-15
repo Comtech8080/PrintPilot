@@ -1,3 +1,11 @@
+# PrintPilot 0.12.78
+
+- Fix Models search so filenames such as resistor storage files are searchable.
+- Include standalone indexed files in search results without cluttering the normal unfiltered Models view.
+- Search model descriptions, creators, category paths, tags, filenames, file paths, and PrintPilot file metadata.
+- Open standalone search results directly on the matching file properties page.
+- Add regression coverage for Models search scope and standalone-file routing.
+
 # PrintPilot 0.12.77
 
 - Add GitHub update checks and verified installer downloads in Package Manager.
