@@ -394,7 +394,7 @@ function model_preview_markup(array $model, string $class = ''): string
         return '<img' . $classAttribute . ' src="file.php?id=' . (int) $model['preview_id'] . '&inline=1" alt="">';
     }
     if (($model['generated_preview_status'] ?? '') === 'ready') {
-        return '<img' . $classAttribute . ' src="preview.php?id=' . (int) $model['id'] . '&v=' . rawurlencode((string) ($model['generated_preview_updated_at'] ?? '')) . '" alt="">';
+        return '<img' . $classAttribute . ' src="preview.php?id=' . (int) $model['id'] . '&v=' . rawurlencode((string) ($model['generated_preview_updated_at'] ?? '') . '-' . app_version()) . '" alt="">';
     }
     $status = (string) ($model['generated_preview_status'] ?? 'pending');
     return '<div class="model-placeholder">' . ($status === 'failed' ? '!' : '3D') . '</div>';
@@ -924,7 +924,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'move_browser_item' => 'manage_models', 'bulk_browser_action' => 'manage_models',
             'trash_model' => 'manage_models', 'trash_category' => 'manage_models',
             'trash_file' => 'manage_models', 'restore_trash' => 'manage_models',
-            'update_model' => 'manage_models', 'update_file_metadata' => 'manage_models', 'regenerate_preview' => 'manage_models',
+            'update_model' => 'manage_models', 'update_file_metadata' => 'manage_models', 'regenerate_preview' => 'manage_models', 'queue_preview_rebuild' => 'manage_settings',
             'upload_model' => 'upload_models', 'upload_files' => 'upload_models',
             'convert_model_to_3mf' => 'upload_models',
             'preview_svg_conversion' => 'upload_models', 'save_svg_conversion' => 'upload_models',
@@ -2589,6 +2589,20 @@ SQL,
             redirect_to('models');
         }
 
+        if ($action === 'queue_preview_rebuild') {
+            require_permission($user, 'manage_settings');
+            $mode = post_string('preview_mode');
+            if (!in_array($mode, ['all', 'missing', 'failed'], true)) throw new InvalidArgumentException('Invalid preview rebuild mode.');
+            $job = setting_value('previews.rebuild_job', []);
+            if (in_array($job['status'] ?? '', ['queued', 'running'], true)) {
+                flash('warning', 'A preview rebuild is already queued or running.');
+            } else {
+                save_setting('previews.rebuild_job', ['status' => 'queued', 'mode' => $mode, 'requested_at' => gmdate('c')]);
+                flash('success', 'Thumbnail rebuild queued. The server scanner will process it.');
+            }
+            redirect_to('settings', ['tab' => 'viewer-previews']);
+        }
+
         if ($action === 'regenerate_preview') {
             $modelId = (int) ($_POST['model_id'] ?? 0);
             $model = db_one('SELECT id FROM models WHERE id = :id', ['id' => $modelId]);
@@ -3914,6 +3928,12 @@ SQL;
 </div>
 <?php elseif ($settingsTab === 'file-manager'): ?><section class="panel"><div class="panel-header"><div><h2>File Manager</h2><p>Configure the desktop-style folder browser, columns, sorting, moves, and Trash.</p></div></div><form method="post" class="form-stack"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="save_settings"><input type="hidden" name="settings_tab" value="file-manager"><div class="form-grid"><label>Default view<select name="file_manager.default_view"><?php $fmView = (string) setting_value('file_manager.default_view', 'details'); if ($fmView === 'list') $fmView = 'details'; ?><option value="details" <?= $fmView === 'details' ? 'selected' : '' ?>>Details</option><option value="grid" <?= $fmView === 'grid' ? 'selected' : '' ?>>Grid</option><option value="compact" <?= $fmView === 'compact' ? 'selected' : '' ?>>Compact</option></select></label><label>Default sort<select name="file_manager.default_sort"><?php $fmSort = (string) setting_value('file_manager.default_sort', 'name'); foreach (['name'=>'Name','size'=>'Size','type'=>'Type','owner'=>'Owner','mode'=>'Mode','modified'=>'Modified'] as $value=>$label): ?><option value="<?= e($value) ?>" <?= $fmSort === $value ? 'selected' : '' ?>><?= e($label) ?></option><?php endforeach; ?></select></label><label>Sort direction<select name="file_manager.default_direction"><option value="asc" <?= setting_value('file_manager.default_direction', 'asc') === 'asc' ? 'selected' : '' ?>>Ascending</option><option value="desc" <?= setting_value('file_manager.default_direction', 'asc') === 'desc' ? 'selected' : '' ?>>Descending</option></select></label><label>Trash retention (days)<input type="number" name="trash.retention_days" min="1" max="3650" value="<?= setting_int('trash.retention_days', 30, 1, 3650) ?>"></label></div><input type="hidden" name="file_manager.show_owner" value="0"><label class="checkbox-row"><input type="checkbox" name="file_manager.show_owner" value="1" <?= setting_bool('file_manager.show_owner', true) ? 'checked' : '' ?>> Show Owner column</label><input type="hidden" name="file_manager.show_permissions" value="0"><label class="checkbox-row"><input type="checkbox" name="file_manager.show_permissions" value="1" <?= setting_bool('file_manager.show_permissions', true) ? 'checked' : '' ?>> Show Mode / permissions column</label><input type="hidden" name="file_manager.confirm_moves" value="0"><label class="checkbox-row"><input type="checkbox" name="file_manager.confirm_moves" value="1" <?= setting_bool('file_manager.confirm_moves', true) ? 'checked' : '' ?>> Confirm drag-and-drop moves</label><input type="hidden" name="file_manager.preview_pane_default" value="0"><label class="checkbox-row"><input type="checkbox" name="file_manager.preview_pane_default" value="1" <?= setting_bool('file_manager.preview_pane_default', true) ? 'checked' : '' ?>> Show the Preview and Properties pane by default</label><button class="button primary">Save File Manager settings</button></form></section>
 <?php elseif ($settingsTab === 'viewer-previews'): ?><section class="panel"><div class="panel-header"><div><h2>3D Viewer & Previews</h2><p>Interactive viewer and generated model-card images.</p></div></div><form method="post" class="form-stack"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="save_settings"><input type="hidden" name="settings_tab" value="viewer-previews"><input type="hidden" name="viewer.auto_rotate" value="0"><label class="checkbox-row"><input type="checkbox" name="viewer.auto_rotate" value="1" <?= setting_bool('viewer.auto_rotate', false) ? 'checked' : '' ?>> Start 3D models rotating automatically</label><input type="hidden" name="previews.generate_automatically" value="0"><label class="checkbox-row"><input type="checkbox" name="previews.generate_automatically" value="1" <?= setting_bool('previews.generate_automatically', true) ? 'checked' : '' ?>> Generate thumbnails during scans</label><button class="button primary">Save viewer settings</button></form></section>
+<section class="panel"><div class="panel-header"><div><h2>Model Manager thumbnails</h2><p>Regenerate cached model-card images without changing original models. Jobs run through the server scanner.</p></div></div>
+<?php $previewJob = setting_value('previews.rebuild_job', []); ?>
+<p>Status: <strong><?= e((string) ($previewJob['status'] ?? 'idle')) ?></strong> · <?= (int) ($previewJob['done'] ?? 0) ?> / <?= (int) ($previewJob['total'] ?? 0) ?> processed · <?= (int) ($previewJob['failed'] ?? 0) ?> failed</p>
+<?php if (!empty($previewJob['total'])): ?><progress max="<?= (int) $previewJob['total'] ?>" value="<?= (int) ($previewJob['done'] ?? 0) ?>"></progress><?php endif; ?>
+<?php if (!empty($previewJob['last_error'])): ?><p class="danger"><?= e((string) $previewJob['last_error']) ?></p><?php endif; ?>
+<form method="post" class="form-stack"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="queue_preview_rebuild"><div class="inline-actions"><?php foreach (['all'=>'Regenerate all thumbnails','missing'=>'Generate missing thumbnails','failed'=>'Retry failed thumbnails'] as $mode => $label): ?><button class="button secondary" name="preview_mode" value="<?= e($mode) ?>" <?= in_array($previewJob['status'] ?? '', ['queued','running'], true) ? 'disabled' : '' ?>><?= e($label) ?></button><?php endforeach; ?><a class="button secondary" href="?page=settings&amp;tab=viewer-previews">Refresh progress</a></div></form></section>
 <?php elseif ($settingsTab === 'printers'):
     $settingsPrinters = db_all('SELECT * FROM printers WHERE active = TRUE ORDER BY name');
 ?><div class="content-grid two-thirds"><section class="panel"><div class="panel-header"><div><h2>Printers</h2><p>Printer definitions used by STL and 3MF metadata.</p></div></div><?php if ($settingsPrinters === []): ?><div class="empty-state"><strong>No printers configured</strong><p>Add a printer to make it available as a preferred printer on model files.</p></div><?php else: ?><div class="activity-list"><?php foreach ($settingsPrinters as $printer): ?><div class="activity-item"><div><strong><?= e((string) $printer['name']) ?></strong><small><?= e(trim((string) ($printer['manufacturer'] ?? '') . ' ' . (string) ($printer['model'] ?? ''))) ?></small></div><span class="badge badge-neutral">Active</span></div><?php endforeach; ?></div><?php endif; ?></section><section class="panel"><div class="panel-header"><div><h2>Add printer</h2></div></div><form method="post" class="form-stack"><input type="hidden" name="csrf_token" value="<?= e(csrf_token()) ?>"><input type="hidden" name="action" value="add_printer"><label>Name<input name="name" required placeholder="Workshop Printer 1"></label><label>Manufacturer<input name="manufacturer"></label><label>Model<input name="model"></label><button class="button primary">Add printer</button></form></section></div>
