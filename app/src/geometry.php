@@ -1407,6 +1407,31 @@ function load_ply_mesh(string $path, int $maxTriangles): array
     return finalize_mesh($triangles, $sourceCount, $step > 1);
 }
 
+function rasterize_preview_triangle($image, array &$depthBuffer, int $width, int $height, array $points, int $color): void
+{
+    [[$ax, $ay, $az], [$bx, $by, $bz], [$cx, $cy, $cz]] = $points;
+    $denom = ($by - $cy) * ($ax - $cx) + ($cx - $bx) * ($ay - $cy);
+    if (abs($denom) < 1.0e-10) return;
+    $minX = max(0, (int) floor(min($ax, $bx, $cx)));
+    $maxX = min($width - 1, (int) ceil(max($ax, $bx, $cx)));
+    $minY = max(0, (int) floor(min($ay, $by, $cy)));
+    $maxY = min($height - 1, (int) ceil(max($ay, $by, $cy)));
+    for ($y = $minY; $y <= $maxY; $y++) {
+        for ($x = $minX; $x <= $maxX; $x++) {
+            $px = $x + 0.5; $py = $y + 0.5;
+            $u = (($by - $cy) * ($px - $cx) + ($cx - $bx) * ($py - $cy)) / $denom;
+            $v = (($cy - $ay) * ($px - $cx) + ($ax - $cx) * ($py - $cy)) / $denom;
+            $w = 1.0 - $u - $v;
+            if (min($u, $v, $w) < -1.0e-8) continue;
+            $depth = $u * $az + $v * $bz + $w * $cz;
+            $index = $y * $width + $x;
+            if ($depth >= $depthBuffer[$index]) continue;
+            $depthBuffer[$index] = $depth;
+            imagesetpixel($image, $x, $y, $color);
+        }
+    }
+}
+
 function generate_mesh_preview(int $modelId, bool $force = false): array
 {
     $model = db_one(
@@ -1459,7 +1484,7 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
 
     db_execute("UPDATE models SET generated_preview_status = 'generating', generated_preview_error = NULL WHERE id = :id", ['id' => $modelId]);
     try {
-        $mesh = load_mesh(model_file_absolute_path($file), (string) $file['extension'], 18000);
+        $mesh = load_mesh(model_file_absolute_path($file), (string) $file['extension'], 250000);
         if (!extension_loaded('gd')) {
             throw new RuntimeException('The PHP GD extension is required for generated previews.');
         }
@@ -1505,7 +1530,7 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
                 $rz = $z;
                 $py = $ry * $cosX - $rz * $sinX;
                 $pz = $ry * $sinX + $rz * $cosX;
-                $points[] = [$rx, -$pz];
+                $points[] = [$rx, -$pz, $py];
                 $depth += $py;
                 $screenMin[0] = min($screenMin[0], $rx); $screenMax[0] = max($screenMax[0], $rx);
                 $screenMin[1] = min($screenMin[1], -$pz); $screenMax[1] = max($screenMax[1], -$pz);
@@ -1519,27 +1544,26 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
             $shade = max(0.18, min(1.0, 0.35 + 0.65 * (($nx * -0.3) + ($npy * -0.4) + ($npz * 0.85))));
             $projected[] = ['points' => $points, 'depth' => $depth / 3, 'shade' => $shade];
         }
-        usort($projected, static fn(array $a, array $b): int => $a['depth'] <=> $b['depth']);
         $spanX = max(0.00001, $screenMax[0] - $screenMin[0]);
         $spanY = max(0.00001, $screenMax[1] - $screenMin[1]);
         $scale = min(($width - 90) / $spanX, ($height - 90) / $spanY);
         $offsetX = ($width - ($spanX * $scale)) / 2 - ($screenMin[0] * $scale);
         $offsetY = ($height - ($spanY * $scale)) / 2 - ($screenMin[1] * $scale);
+        // A per-pixel depth buffer avoids showing rear faces through the front.
+        // Do not draw triangle outlines: tessellation edges are not physical edges.
+        $depthBuffer = array_fill(0, $width * $height, INF);
         foreach ($projected as $triangle) {
             $shade = (float) $triangle['shade'];
-            $r = (int) round(88 + 72 * $shade);
-            $g = (int) round(82 + 68 * $shade);
-            $b = (int) round(178 + 60 * $shade);
-            $fill = imagecolorallocate($image, min(255, $r), min(255, $g), min(255, $b));
-            $outline = imagecolorallocate($image, max(0, $r - 28), max(0, $g - 28), max(0, $b - 28));
+            $color = ((int) round(88 + 72 * $shade) << 16)
+                | ((int) round(82 + 68 * $shade) << 8)
+                | (int) round(178 + 60 * $shade);
             $points = [];
-            foreach ($triangle['points'] as [$x, $y]) {
-                $points[] = (int) round($x * $scale + $offsetX);
-                $points[] = (int) round($y * $scale + $offsetY);
+            foreach ($triangle['points'] as [$x, $y, $z]) {
+                $points[] = [$x * $scale + $offsetX, $y * $scale + $offsetY, $z];
             }
-            imagefilledpolygon($image, $points, $fill);
-            imagepolygon($image, $points, $outline);
+            rasterize_preview_triangle($image, $depthBuffer, $width, $height, $points, $color);
         }
+        unset($depthBuffer, $projected);
         $temporary = $previewPath . '.tmp.' . getmypid();
         if (!imagepng($image, $temporary, 6)) {
             imagedestroy($image);
@@ -1557,6 +1581,7 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
             'source_filename' => (string) $file['filename'],
             'source_format' => (string) ($mesh['format'] ?? $file['extension']),
             'preview_source' => 'generated_3d',
+            'preview_renderer' => 'depth-v2',
             'multipart' => (bool) ($mesh['multipart'] ?? false),
             'part_count' => (int) ($mesh['part_count'] ?? 1),
             'resource_count' => (int) ($mesh['resource_count'] ?? 1),
