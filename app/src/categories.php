@@ -840,7 +840,7 @@ function rename_model_file(int $fileId, string $newName): array
             ]
         );
         $modelPath = (string) $file['model_path'];
-        if (str_starts_with($modelPath, '@file/') || str_starts_with($modelPath, '@root/')) {
+        if (str_starts_with($modelPath, '@file/') || (str_starts_with($modelPath, '@root/') && (int) (db_one('SELECT COUNT(*) AS total FROM model_files WHERE model_id = :id AND missing_at IS NULL', ['id' => (int) $file['model_id']])['total'] ?? 0) === 1)) {
             $rootModel = str_starts_with($modelPath, '@root/');
             $name = $rootModel ? pathinfo($newName, PATHINFO_FILENAME) : $newName;
             $newModelPath = $rootModel ? '@root/' . $name : '@file/' . $destinationRelative;
