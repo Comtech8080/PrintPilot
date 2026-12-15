@@ -1,3 +1,9 @@
+# PrintPilot 0.12.80
+
+- Render solid model thumbnails with per-pixel depth testing, no facet outlines and a higher triangle budget.
+- Add Settings thumbnail rebuild controls for all, missing and failed previews with resumable scanner progress.
+- Version thumbnail URLs and correct standalone rename slug generation.
+
 # PrintPilot 0.12.79
 
 - Fix file renaming in standalone, root and nested model folders.
