@@ -387,6 +387,45 @@ if ($lock === false || !flock($lock, LOCK_EX | LOCK_NB)) {
     exit(0);
 }
 
+// The scanner lock also serializes Settings thumbnail rebuild jobs.
+$job = setting_value('previews.rebuild_job', []);
+if (in_array($job['status'] ?? '', ['queued', 'running'], true)) {
+    $mode = $job['mode'] ?? 'all';
+    $where = match ($mode) {
+        'missing' => " AND COALESCE(generated_preview_status, 'pending') NOT IN ('ready','unsupported','failed')",
+        'failed' => " AND generated_preview_status = 'failed'",
+        default => '',
+    };
+    if ($job['status'] === 'queued') {
+        $job['status'] = 'running';
+        $job['total'] = (int) db_one("SELECT COUNT(*) AS total FROM models WHERE missing_at IS NULL" . $where)['total'];
+        $job['done'] = 0;
+        $job['failed'] = 0;
+        $job['last_id'] = 0;
+        $job['max_id'] = (int) db_one("SELECT COALESCE(MAX(id),0) AS max_id FROM models WHERE missing_at IS NULL" . $where)['max_id'];
+        save_setting('previews.rebuild_job', $job);
+    }
+    // Batches keep the regular library scanner responsive and allow restart.
+    $ids = db_all("SELECT id FROM models WHERE missing_at IS NULL AND id > :last AND id <= :max" . $where . " ORDER BY id LIMIT 100", ['last' => $job['last_id'], 'max' => $job['max_id']]);
+    foreach ($ids as $row) {
+        try {
+            generate_mesh_preview((int) $row['id'], true);
+        } catch (Throwable $error) {
+            $job['failed']++;
+            $job['last_error'] = substr($error->getMessage(), 0, 500);
+            log_message('error', 'Thumbnail rebuild failed', ['model_id' => $row['id'], 'error' => $error->getMessage()]);
+        }
+        $job['done']++;
+        $job['last_id'] = (int) $row['id'];
+        save_setting('previews.rebuild_job', $job);
+    }
+    if (count($ids) < 100 || $job['last_id'] >= $job['max_id']) {
+        $job['status'] = 'completed';
+        $job['completed_at'] = gmdate('c');
+        save_setting('previews.rebuild_job', $job);
+    }
+}
+
 if (isset($options['library'])) {
     $libraries = db_all('SELECT * FROM libraries WHERE id = :id', ['id' => (int) $options['library']]);
 } elseif (isset($options['all'])) {
