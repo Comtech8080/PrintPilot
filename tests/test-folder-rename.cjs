@@ -7,11 +7,12 @@ const end = source.indexOf("    fileManager.querySelectorAll('[data-toolbar-cut]
 async function run(kind, response) {
     let handler, reloads = 0, closes = 0, message = '';
     const button = {disabled: false};
+    const errorBox = {hidden: true, set textContent(value) {message = value;}};
     const item = {dataset: {itemKind: kind, itemName: 'Old'}, querySelector: () => null};
     const form = {elements: {new_name: {value: 'Hexagon Bins'}}, querySelector: () => button, addEventListener: (_, fn) => {handler = fn;}};
     vm.runInNewContext(source.slice(start, end), {
         renameForm: form, selectedItems: () => [item],
-        renameDialog: {close: () => {closes++;}},
+        renameDialog: {close: () => {closes++;}, querySelector: () => errorBox},
         FormData: class {constructor(value) {assert.equal(value, form);}},
         fetch: async (url, options) => {assert.equal(url, 'http://localhost/?page=browser'); assert.equal(options.headers.Accept, 'application/json'); return response;},
         inspectorTitle: null, activeItem: null, document: {createTextNode: value => value},
