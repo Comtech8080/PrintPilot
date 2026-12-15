@@ -1,3 +1,9 @@
+# PrintPilot 0.12.79
+
+- Fix file renaming in standalone, root and nested model folders.
+- Preserve indexed standalone identity and display rename errors inline.
+- Add filesystem rename regression checks.
+
 # PrintPilot 0.12.78
 
 - Fix Models search so filenames such as resistor storage files are searchable.
