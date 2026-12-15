@@ -845,7 +845,7 @@ function rename_model_file(int $fileId, string $newName): array
             $name = $rootModel ? pathinfo($newName, PATHINFO_FILENAME) : $newName;
             $newModelPath = $rootModel ? '@root/' . $name : '@file/' . $destinationRelative;
             db_execute('UPDATE models SET relative_path = :path, name = :name, slug = :slug, updated_at = NOW() WHERE id = :id', [
-                'path' => $newModelPath, 'name' => $name, 'slug' => slugify($name), 'id' => (int) $file['model_id'],
+                'path' => $newModelPath, 'name' => $name, 'slug' => (trim(preg_replace('/[^a-z0-9]+/u', '-', mb_strtolower($name)) ?? '', '-') ?: 'model'), 'id' => (int) $file['model_id'],
             ]);
         }
         });
