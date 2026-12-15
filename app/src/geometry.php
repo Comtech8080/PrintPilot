@@ -1515,10 +1515,9 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
         $angleX = deg2rad(58);
         $cosZ = cos($angleZ); $sinZ = sin($angleZ);
         $cosX = cos($angleX); $sinX = sin($angleX);
-        $projected = [];
         $screenMin = [INF, INF];
         $screenMax = [-INF, -INF];
-        foreach ($mesh['triangles'] as $triangle) {
+        $project = static function (array $triangle) use ($center, $cosZ, $sinZ, $cosX, $sinX): array {
             $points = [];
             $depth = 0.0;
             for ($offset = 0; $offset < 9; $offset += 3) {
@@ -1532,8 +1531,6 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
                 $pz = $ry * $sinX + $rz * $cosX;
                 $points[] = [$rx, -$pz, $py];
                 $depth += $py;
-                $screenMin[0] = min($screenMin[0], $rx); $screenMax[0] = max($screenMax[0], $rx);
-                $screenMin[1] = min($screenMin[1], -$pz); $screenMax[1] = max($screenMax[1], -$pz);
             }
             $normal = [(float) $triangle[9], (float) $triangle[10], (float) $triangle[11]];
             $nx = $normal[0] * $cosZ - $normal[1] * $sinZ;
@@ -1542,7 +1539,13 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
             $npy = $ny * $cosX - $nz * $sinX;
             $npz = $ny * $sinX + $nz * $cosX;
             $shade = max(0.18, min(1.0, 0.35 + 0.65 * (($nx * -0.3) + ($npy * -0.4) + ($npz * 0.85))));
-            $projected[] = ['points' => $points, 'depth' => $depth / 3, 'shade' => $shade];
+            return ['points' => $points, 'shade' => $shade];
+        };
+        foreach ($mesh['triangles'] as $triangle) {
+            foreach ($project($triangle)['points'] as [$x, $y]) {
+                $screenMin[0] = min($screenMin[0], $x); $screenMax[0] = max($screenMax[0], $x);
+                $screenMin[1] = min($screenMin[1], $y); $screenMax[1] = max($screenMax[1], $y);
+            }
         }
         $spanX = max(0.00001, $screenMax[0] - $screenMin[0]);
         $spanY = max(0.00001, $screenMax[1] - $screenMin[1]);
@@ -1552,7 +1555,8 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
         // A per-pixel depth buffer avoids showing rear faces through the front.
         // Do not draw triangle outlines: tessellation edges are not physical edges.
         $depthBuffer = array_fill(0, $width * $height, INF);
-        foreach ($projected as $triangle) {
+        foreach ($mesh['triangles'] as $facet) {
+            $triangle = $project($facet);
             $shade = (float) $triangle['shade'];
             $color = ((int) round(88 + 72 * $shade) << 16)
                 | ((int) round(82 + 68 * $shade) << 8)
@@ -1563,7 +1567,7 @@ function generate_mesh_preview(int $modelId, bool $force = false): array
             }
             rasterize_preview_triangle($image, $depthBuffer, $width, $height, $points, $color);
         }
-        unset($depthBuffer, $projected);
+        unset($depthBuffer);
         $temporary = $previewPath . '.tmp.' . getmypid();
         if (!imagepng($image, $temporary, 6)) {
             imagedestroy($image);
