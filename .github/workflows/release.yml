@@ -2,6 +2,9 @@ name: Publish PrintPilot update
 on:
   push:
     tags: ['v*']
+    branches: ['main']
+    paths:
+      - '.github/RELEASE_VERSION'
   workflow_dispatch:
 permissions:
   contents: write
@@ -21,6 +24,12 @@ jobs:
           version="$(tr -d '[:space:]' < VERSION)"
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
             echo 'Tag must match VERSION'; exit 1
+          fi
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then
+            release_version="$(tr -d '[:space:]' < .github/RELEASE_VERSION)"
+            if [[ "$release_version" != "$version" ]]; then
+              echo 'RELEASE_VERSION must match VERSION'; exit 1
+            fi
           fi
           bash scripts/build-package.sh "$RUNNER_TEMP/printpilot-$version.tar.gz"
       - name: Publish installer and checksum
