@@ -35,6 +35,7 @@ if command -v php >/dev/null 2>&1; then
   php "$ROOT/app/tests/test-authentication-settings.php"
   php "$ROOT/app/tests/test-file-utilities.php"
   php "$ROOT/app/tests/test-menu-markup.php"
+  php "$ROOT/app/tests/test-model-search.php"
   php "$ROOT/app/tests/test-system-info.php"
   php "$ROOT/app/tests/test-storage-breakdown.php"
   php "$ROOT/app/tests/test-filament-usage.php"
@@ -127,6 +128,7 @@ for required in \
   app/public/assets/jsQR.js \
   app/public/assets/jsQR.LICENSE \
   app/tests/test-filament-tags-and-file-metadata.php \
+  app/tests/test-model-search.php \
   app/tests/test-model-launch.php \
   app/tests/test-model-to-3mf.php \
   app/tests/test-multipart-3mf.php \
