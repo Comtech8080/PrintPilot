@@ -30,6 +30,7 @@ if command -v php >/dev/null 2>&1; then
   php -n "$ROOT/app/tests/test-github-transport.php"
   php "$ROOT/app/tests/test-multipart-3mf.php"
   php "$ROOT/app/tests/test-high-poly-stl.php"
+  php "$ROOT/app/tests/test-preview-depth.php"
   php "$ROOT/app/tests/test-viewer-triangle-limit.php"
   php "$ROOT/app/tests/test-authentication.php"
   php "$ROOT/app/tests/test-authentication-settings.php"
