@@ -19,6 +19,8 @@ $expect = static function (bool $condition, string $message) use (&$failures): v
 
 $expect(!str_contains($index, "'jobs' => ['Print jobs', '▷']"), 'Print Jobs is still visible in the main navigation.');
 $expect(!str_contains($index, "'print-jobs' => 'Print Jobs'"), 'Print Jobs is still visible in Settings.');
+$expect(substr_count($index, "['stl', '3mf', 'lyl'], true)") >= 2, 'LYL metadata must be enabled in both the properties UI and save action.');
+$expect(str_contains($index, 'layerling_basic_metadata($fileAbsolutePath)'), 'LYL embedded properties are missing.');
 $expect(str_contains($index, "update_file_metadata"), 'STL/3MF metadata update action is missing.');
 $expect(str_contains($index, "model_file_metadata"), 'STL/3MF metadata storage integration is missing.');
 $expect(str_contains($index, 'validated_optional_http_url'), 'HTTP/HTTPS Source URL validation is missing.');
