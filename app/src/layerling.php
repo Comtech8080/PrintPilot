@@ -669,7 +669,30 @@ function layerling_basic_metadata(string $path): array
         if (isset($project['createdWithVersion'])) $result['layerling_version']=(string)$project['createdWithVersion'];
         $scene=layerling_active_scene($project);
         if (is_array($scene)) {
-            $result['object_count']=count(is_array($scene['nodes'] ?? null)?$scene['nodes']:[]);
+            $nodes = is_array($scene['nodes'] ?? null) ? $scene['nodes'] : [];
+            $result['object_count'] = count($nodes);
+            $children = [];
+            foreach ($nodes as $node) {
+                if (!is_array($node)) continue;
+                foreach (($node['groupedShapeNodeIds'] ?? []) as $id) if (is_string($id)) $children[$id] = true;
+            }
+            $total = 0; $complete = true; $solids = 0;
+            foreach ($nodes as $node) {
+                if (!is_array($node)) continue;
+                if (!empty($node['definition']['hidden']) || !empty($node['definition']['hole']) || isset($children[(string)($node['nodeId'] ?? '')])) continue;
+                $solids++;
+                $count = filter_var($node['importedMesh']['triangleCount'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1]]);
+                if ($count === false || $count > PHP_INT_MAX - $total) { $complete = false; continue; }
+                $total += $count;
+            }
+            if ($complete && $solids > 0) $result['triangle_count'] = $total;
+            if ($complete && $total > 0 && $total <= 10000) {
+                $geometry = layerling_scene_geometry($path, 10000);
+                if (is_array($geometry) && $geometry['object_count'] === $solids && $geometry['triangle_count'] === $total) {
+                    $min = $geometry['bounds']['min']; $max = $geometry['bounds']['max'];
+                    $result['dimensions_label'] = implode(' × ', array_map(static fn($i) => number_format($max[$i] - $min[$i], 2), [0,2,1])) . ' mm';
+                }
+            }
         }
         return $result;
     }
@@ -682,5 +705,16 @@ function layerling_basic_metadata(string $path): array
     if (!is_array($json)) return $result;
     foreach (['name','title','designName'] as $key) if(isset($json[$key])&&is_string($json[$key])&&trim($json[$key])!==''){ $result['design_name']=trim($json[$key]); break; }
     foreach (['version','fileVersion','schemaVersion','appVersion'] as $key) if(isset($json[$key])&&(is_string($json[$key])||is_numeric($json[$key]))){ $result['version']=(string)$json[$key]; break; }
+    if (is_array($json['objects'] ?? null)) $result['object_count'] = count($json['objects']);
+    $bounds = [];
+    layerling_collect_bounds($json, $bounds);
+    if ($bounds !== []) {
+        $min = [INF, INF, INF]; $max = [-INF, -INF, -INF];
+        foreach ($bounds as $b) {
+            if (!empty($b['hole'])) continue;
+            for ($i=0; $i<3; $i++) { $min[$i]=min($min[$i],$b['min'][$i]); $max[$i]=max($max[$i],$b['max'][$i]); }
+        }
+        if (is_finite($min[0])) $result['dimensions_label'] = implode(' × ', array_map(static fn($i) => number_format($max[$i]-$min[$i],2), [0,1,2])) . ' units';
+    }
     return $result;
 }
