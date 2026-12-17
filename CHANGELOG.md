@@ -1,3 +1,9 @@
+# PrintPilot 0.12.81
+
+- Enable editable PrintPilot metadata for existing and new LYL files.
+- Show embedded Layerling project properties, saved mesh triangle counts and bounded geometry dimensions when available.
+- Add LYL metadata regression coverage.
+
 # PrintPilot 0.12.80
 
 - Render solid model thumbnails with per-pixel depth testing, no facet outlines and a higher triangle budget.
