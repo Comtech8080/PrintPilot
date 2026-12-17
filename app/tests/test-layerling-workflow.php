@@ -69,6 +69,9 @@ assert_true(str_contains((string)($containerPreview['bytes'] ?? ''), 'Container 
 assert_true(str_contains((string)($containerPreview['bytes'] ?? ''), '1 objects') && str_contains((string)($containerPreview['bytes'] ?? ''), '1 triangles'), 'Modern LYL preview did not render the active mesh scene.');
 $containerMeta = layerling_basic_metadata($containerLyl);
 assert_true(($containerMeta['design_name'] ?? '') === 'Container Test' && ($containerMeta['object_count'] ?? 0) === 1, 'Modern LYL metadata was not extracted.');
+assert_true(($containerMeta['triangle_count'] ?? 0) === 1 && isset($containerMeta['dimensions_label']), 'Modern LYL geometry properties were not extracted.');
+$legacyMeta = layerling_basic_metadata($dir . '/geometry.lyl');
+assert_true(($legacyMeta['object_count'] ?? 0) === 2 && isset($legacyMeta['dimensions_label']), 'Legacy LYL properties were not extracted.');
 @unlink($containerLyl);
 
 // Grouped Layerling scenes contain both a completed parent-group mesh and the
